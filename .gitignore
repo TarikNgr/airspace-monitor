@@ -1,0 +1,25 @@
+# --- Secrets (never commit) ---
+.env
+credentials.json
+
+# --- Python bytecode ---
+__pycache__/
+*.pyc
+
+# --- Virtual environment ---
+.venv/
+
+# --- Packaging artifacts ---
+*.egg-info/
+build/
+dist/
+
+# --- Tool caches ---
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
+# --- Recorded data (keep only a small sample) ---
+data/*
+!data/sample/
