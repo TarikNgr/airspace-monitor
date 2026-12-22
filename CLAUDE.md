@@ -198,6 +198,6 @@ pytest -q
 > Bu bölümü her oturum sonunda güncelle (ben ya da sen, onayımla).
 
 - **Aktif aşama:** 1 — Veri toplama, kayıt ve replay
-- **Son yapılan:** şama 0 bitti. OpenSky token + /states/all deneme betiği çalışıyor (183 uçak, 3 kredi/sorgu doğrulandı).
+- **Son yapılan:** Aşama 0 bitti. OpenSky token + /states/all deneme betiği çalışıyor (183 uçak, 3 kredi/sorgu doğrulandı).
 - **Sıradaki adım:** TokenProvider için PLAN
 - **Açık sorular:** Gizli bilgiler .env dosyasından mı, credentials.json dosyasından mı okunacak?

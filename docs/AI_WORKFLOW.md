@@ -20,6 +20,8 @@ ondan ne istedim, ne verdi, verdiğini nasıl kontrol ettim ve nerede yanıldı.
 | 2026-12-22 | `.gitignore` | Hangi dosyaların repoya girmemesi gerektiği | Dosya içeriği ve her satırın gerekçesi | `git status` ve `git check-ignore` ile gizli dosyaların gerçekten dışarıda kaldığını kontrol ettim | Ben `.venv/` yerine `..venv/` yazmıştım. Claude incelemede yakaladı. |
 | 2026-12-22 | `pyproject.toml` ve ilk test | Proje ayar dosyası ve çalıştığını kanıtlayan basit bir test | Ayar dosyası ve "smoke test" | Kendi bilgisayarımda kurdum, ruff ve pytest çalıştırdım | Test klasörüne `tests` yerine `test` adını vermiştim. pytest'in verdiği uyarıdan fark edip düzelttim. |
 | 2026-12-22 | GitHub Actions (CI) | Her push'ta otomatik test | Workflow dosyası | GitHub Actions'da yeşil sonucu gördüm | Claude'un belge aracı çalışmadı. Kullandığımız sürümleri doğrudan GitHub'daki sürüm etiketlerinden kontrol ettik. |
+| 2026-12-22 | OAuth2'yi anlamak ve ilk API çağrısı | OAuth2 client credentials akışını açıklaması | Önce uzun bir teorik anlatım, sonra adım adım PowerShell ve Python denemesi | Token'ı aldım (1800 sn), 183 uçak çektim, kredinin sorgu başına tam 3 azaldığını gördüm | **Claude'un ilk anlatımı işe yaramadı:** Çok uzundu, hiçbir şey anlamadım. Ona söyledim, konuyu küçük parçalara böldü. Her parçayı kendim çalıştırıp sonucu görünce anladım. Bilerek `json=` gönderip 400 hatasını kendim gördüm. |
+| 2026-12-22 | HTTP kütüphanesi seçimi | `requests` mi `httpx` mi? | Karşılaştırma tablosu, önerisi `httpx` | Gerekçeyi kendim değerlendirdim, onaylayınca eklendi | Kararı ben verdim. `httpx`'i timeout'u varsayılan olarak açık olduğu ve internetsiz test aracı içerdiği için seçtim. |
 
 ## Mülakatta anlatacağım örnek
 
