@@ -1,0 +1,38 @@
+# Yapay Zekâ Kullanım Kaydı
+
+Bu projede Claude Code'u (yapay zekâ kodlama asistanı) kullanıyorum. Bu dosya, onu **nasıl yönettiğimin** kaydıdır:
+ondan ne istedim, ne verdi, verdiğini nasıl kontrol ettim ve nerede yanıldı.
+
+## Kurallarım
+
+1. **Çekirdek kodu ben yazarım.** Kalman filtresi, koordinat dönüşümleri, veri ilişkilendirme, anomali tespiti ve
+   metrikler benim kodumdur. Claude bu kısımlarda sadece açıklar, ipucu verir ve kodumu inceler.
+2. **Kurulum işlerinde hız kazanırım.** `.gitignore`, `pyproject.toml`, CI gibi standart dosyaları Claude'dan
+   gerekçeleriyle birlikte alırım, ama her satırın ne işe yaradığını öğrenip kendim yazarım.
+3. **Hiçbir çıktıya körü körüne güvenmem.** Her adımı bir komutla, bir testle ya da GitHub'da gözümle doğrularım.
+4. **Claude'un hatalarını saklamam.** Aşağıdaki tabloda açıkça yazar.
+
+## Kayıt
+
+| Tarih | Görev | Claude'dan ne istedim | Ne verdi | Nasıl doğruladım | Claude nerede yanıldı / ben ne değiştirdim |
+|---|---|---|---|---|---|
+| 2026-12-22 | Git kurulumu ve ilk push | Adım adım git ayarları ve GitHub'a yükleme | Komutlar ve açıklamaları | Commit'in GitHub'da kimin adına göründüğüne baktım | **Claude yanıldı:** Örnek e-posta olarak gerçek görünen bir adres (`123456789+...`) verdi. Ben kopyaladım ve commit'im başka bir GitHub kullanıcısının adına göründü. Commit'i doğru e-postayla yeniden yazdım ve repoyu yeniden oluşturdum. |
+| 2026-12-22 | `.gitignore` | Hangi dosyaların repoya girmemesi gerektiği | Dosya içeriği ve her satırın gerekçesi | `git status` ve `git check-ignore` ile gizli dosyaların gerçekten dışarıda kaldığını kontrol ettim | Ben `.venv/` yerine `..venv/` yazmıştım. Claude incelemede yakaladı. |
+| 2026-12-22 | `pyproject.toml` ve ilk test | Proje ayar dosyası ve çalıştığını kanıtlayan basit bir test | Ayar dosyası ve "smoke test" | Kendi bilgisayarımda kurdum, ruff ve pytest çalıştırdım | Test klasörüne `tests` yerine `test` adını vermiştim. pytest'in verdiği uyarıdan fark edip düzelttim. |
+| 2026-12-22 | GitHub Actions (CI) | Her push'ta otomatik test | Workflow dosyası | GitHub Actions'da yeşil sonucu gördüm | Claude'un belge aracı çalışmadı. Kullandığımız sürümleri doğrudan GitHub'daki sürüm etiketlerinden kontrol ettik. |
+
+## Mülakatta anlatacağım örnek
+
+**Soru:** "Yapay zekâ araçlarını kullanırken hatalarını nasıl yakalıyorsun?"
+
+**Cevabım (kısa hikâye):**
+
+- **Durum:** Projenin ilk gününde Claude bana Git e-posta ayarı için örnek bir adres verdi. Adres gerçek bir adrese
+  benziyordu, ben de kopyaladım.
+- **Sorun:** Kodu GitHub'a yükleyince commit'imin yanında **tanımadığım birinin adı** göründü. O örnek numara gerçekten
+  başka bir kullanıcıya aitmiş.
+- **Ne yaptım:** Git'in commit'i hangi e-postaya göre kişiye bağladığını öğrendim. Commit'i doğru e-postayla yeniden
+  yazdım (`git commit --amend`) ve zorla gönderdim (`git push --force-with-lease`). GitHub'ın katkıcı listesi
+  önbellekten geldiği için repoyu silip temiz şekilde yeniden yükledim.
+- **Öğrendiğim:** Yapay zekânın verdiği **örnek değerler** de bir çıktıdır ve kontrol edilmelidir. O günden beri
+  her adımın sonucunu kendi gözümle doğruluyorum. Bu dosyayı tutmamın sebebi de bu.
