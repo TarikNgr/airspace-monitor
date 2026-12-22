@@ -142,9 +142,9 @@ Her aşama **ölçülebilir** bir kriterle biter. Kriter sağlanmadan sonraki a�
 - **Kriter:** CI yeşil, boş bir test geçiyor.
 
 ### Aşama 1 — Veri toplama, kayıt ve replay
-- [ ] OAuth2 client credentials ile token alma ve token yenileme (token süreli)
-- [ ] Türkiye sınır kutusu için `/states/all` sorgusu
-- [ ] 429 ve ağ hatalarında geri çekilme (backoff), kredi takibi
+- [x] OAuth2 client credentials ile token alma ve token yenileme (token süreli)
+- [x] Türkiye sınır kutusu için `/states/all` sorgusu
+- [x] 429 ve ağ hatalarında geri çekilme (backoff), kredi takibi
 - [ ] Parquet'e kayıt; kaydı gerçek zaman ya da hızlandırılmış oynatan replay aracı
 - [ ] Veri doğrulama (null konumlar, eski zaman damgaları, yer üstü/yerdeki uçaklar)
 - **Kriter:** En az 1 saatlik kayıt; replay aracı kaydı hatasız oynatıyor; kredi kullanımı loglanıyor.

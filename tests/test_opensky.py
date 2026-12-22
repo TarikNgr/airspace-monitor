@@ -15,6 +15,7 @@ from airspace_monitor.ingest.opensky import (
 
 CREDS = ClientCredentials(client_id="my-id", client_secret="my-secret")
 STATES_BODY = {"time": 1_700_000_000, "states": []}
+NETWORK_ERROR = 0  # fake status: the server raises a connection error instead of answering
 
 
 def make_opensky_server(
@@ -29,6 +30,8 @@ def make_opensky_server(
         if request.url.path.endswith("/token"):
             return httpx.Response(200, json={"access_token": "token-1", "expires_in": 1800})
         status = statuses.pop(0)
+        if status == NETWORK_ERROR:
+            raise httpx.ConnectError("connection refused", request=request)
         if status == 429:
             return httpx.Response(429, headers={"X-Rate-Limit-Retry-After-Seconds": "3600"})
         if status != 200:
@@ -39,8 +42,10 @@ def make_opensky_server(
     return client, received
 
 
-def make_client(http: httpx.Client) -> OpenSkyClient:
-    return OpenSkyClient(TokenProvider(CREDS, http), http)
+def make_client(http: httpx.Client, sleeps: list[float] | None = None) -> OpenSkyClient:
+    """Build a client whose sleep() never waits; the waits are recorded in `sleeps`."""
+    recorded = sleeps if sleeps is not None else []
+    return OpenSkyClient(TokenProvider(CREDS, http), http, sleep=recorded.append)
 
 
 def test_get_states_returns_json() -> None:
@@ -72,7 +77,7 @@ def test_get_states_logs_remaining_credits(caplog: pytest.LogCaptureFixture) -> 
 
 
 def test_get_states_server_error_raises() -> None:
-    http, _ = make_opensky_server(states_statuses=[500])
+    http, _ = make_opensky_server(states_statuses=[500, 500, 500, 500])
 
     with pytest.raises(httpx.HTTPStatusError):
         make_client(http).get_states(TURKEY_BBOX)
@@ -131,3 +136,43 @@ def test_429_after_401_retry_raises_credits_exhausted() -> None:
 
     with pytest.raises(CreditsExhaustedError):
         make_client(http).get_states(TURKEY_BBOX)
+
+
+def test_network_error_is_retried_after_a_wait() -> None:
+    http, _ = make_opensky_server(states_statuses=[NETWORK_ERROR, 200])
+    sleeps: list[float] = []
+
+    data = make_client(http, sleeps).get_states(TURKEY_BBOX)
+
+    assert data == STATES_BODY
+    assert sleeps == [1.0]
+
+
+def test_server_errors_are_retried_with_growing_waits() -> None:
+    http, _ = make_opensky_server(states_statuses=[503, 503, 200])
+    sleeps: list[float] = []
+
+    data = make_client(http, sleeps).get_states(TURKEY_BBOX)
+
+    assert data == STATES_BODY
+    assert sleeps == [1.0, 2.0]
+
+
+def test_network_error_raises_after_all_retries() -> None:
+    http, _ = make_opensky_server(states_statuses=[NETWORK_ERROR] * 4)
+    sleeps: list[float] = []
+
+    with pytest.raises(httpx.ConnectError):
+        make_client(http, sleeps).get_states(TURKEY_BBOX)
+
+    assert sleeps == [1.0, 2.0, 4.0]
+
+
+def test_client_error_is_not_retried() -> None:
+    http, _ = make_opensky_server(states_statuses=[404])
+    sleeps: list[float] = []
+
+    with pytest.raises(httpx.HTTPStatusError):
+        make_client(http, sleeps).get_states(TURKEY_BBOX)
+
+    assert sleeps == []

@@ -1,6 +1,8 @@
 """OpenSky REST client for the /states/all endpoint."""
 
 import logging
+import time
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import httpx
@@ -14,6 +16,9 @@ STATES_URL = "https://opensky-network.org/api/states/all"
 TURKEY_BBOX = {"lamin": 36.0, "lomin": 26.0, "lamax": 42.0, "lomax": 45.0}
 REMAINING_CREDITS_HEADER = "X-Rate-Limit-Remaining"
 RETRY_AFTER_HEADER = "X-Rate-Limit-Retry-After-Seconds"
+# Waits between attempts after a network error or a 5xx answer. Doubling each time gives
+# OpenSky room to recover; 3 retries (7 s in total) stay well inside a 10 s polling interval.
+RETRY_DELAYS_S = (1.0, 2.0, 4.0)
 
 
 class CreditsExhaustedError(Exception):
@@ -44,19 +49,25 @@ class OpenSkyClient:
         token_provider: TokenProvider,
         http_client: httpx.Client,
         states_url: str = STATES_URL,
+        sleep: Callable[[float], None] = time.sleep,
+        retry_delays_s: Sequence[float] = RETRY_DELAYS_S,
     ) -> None:
         self._tokens = token_provider
         self._http = http_client
         self._states_url = states_url
+        self._sleep = sleep
+        self._retry_delays_s = tuple(retry_delays_s)
 
     def get_states(self, bbox: dict[str, float]) -> dict[str, Any]:
         """Return the raw /states/all response for the given bounding box.
 
         On 401 the cached token is dropped and the request is retried once.
+        Network errors and 5xx answers are retried with growing waits (RETRY_DELAYS_S).
 
         Raises:
             CreditsExhaustedError: OpenSky answered 429 (credit quota used up).
             httpx.HTTPStatusError: any other error status, including a second 401.
+            httpx.TransportError: the network still fails after all retries.
         """
         response = self._request_states(bbox)
         if response.status_code == httpx.codes.UNAUTHORIZED:
@@ -71,6 +82,22 @@ class OpenSkyClient:
         return data
 
     def _request_states(self, bbox: dict[str, float]) -> httpx.Response:
+        """Send /states/all, retrying network errors and 5xx answers with backoff."""
+        for delay_s in self._retry_delays_s:
+            try:
+                response = self._send_once(bbox)
+            except httpx.TransportError as error:
+                logger.warning("Network error (%s); retrying in %.0f s", error, delay_s)
+            else:
+                if response.status_code < httpx.codes.INTERNAL_SERVER_ERROR:
+                    return response
+                logger.warning(
+                    "OpenSky answered %d; retrying in %.0f s", response.status_code, delay_s
+                )
+            self._sleep(delay_s)
+        return self._send_once(bbox)  # last attempt: its result or error goes to the caller
+
+    def _send_once(self, bbox: dict[str, float]) -> httpx.Response:
         """Send one /states/all request with the current token."""
         headers = {"Authorization": f"Bearer {self._tokens.get_token()}"}
         return self._http.get(self._states_url, headers=headers, params=bbox)
