@@ -198,6 +198,6 @@ pytest -q
 > Bu bölümü her oturum sonunda güncelle (ben ya da sen, onayımla).
 
 - **Aktif aşama:** 1 — Veri toplama, kayıt ve replay
-- **Son yapılan:** Aşama 0 bitti. OpenSky token + /states/all deneme betiği çalışıyor (183 uçak, 3 kredi/sorgu doğrulandı).
-- **Sıradaki adım:** TokenProvider için PLAN
-- **Açık sorular:** Gizli bilgiler .env dosyasından mı, credentials.json dosyasından mı okunacak?
+- **Son yapılan:** `ingest/auth.py`: `ClientCredentials` (secret `repr`'de gizli) + `load_credentials()` ve 4 testi (toplam 5 test geçiyor). Öncesinde: Aşama 0 bitti, OpenSky deneme betiği çalışıyor (183 uçak, 3 kredi/sorgu doğrulandı).
+- **Sıradaki adım:** Adım 3/4: `TokenProvider` sınıfı. Kararlar: `token` + `expires_at_s` tutar; token yoksa ya da bitişe 60 sn'den az kaldıysa yeniler; saat `time.monotonic` olarak dışarıdan verilir (testte sahte saat); `client_id`/`client_secret` parametre olarak gelir; hata olursa tekrar denemez (o `OpenSkyClient`'ın işi). Adım 4: `httpx.MockTransport` ile internetsiz testler.
+- **Açık sorular:** — (Çözüldü: gizli bilgiler `credentials.json` dosyasından `load_credentials()` ile okunuyor. `TokenProvider` dosyayı bilmiyor.)
