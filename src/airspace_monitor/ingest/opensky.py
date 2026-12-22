@@ -28,10 +28,21 @@ class OpenSkyClient:
         self._states_url = states_url
 
     def get_states(self, bbox: dict[str, float]) -> dict[str, Any]:
-        """Return the raw /states/all response for the given bounding box."""
-        headers = {"Authorization": f"Bearer {self._tokens.get_token()}"}
-        response = self._http.get(self._states_url, headers=headers, params=bbox)
+        """Return the raw /states/all response for the given bounding box.
+
+        On 401 the cached token is dropped and the request is retried once.
+        """
+        response = self._request_states(bbox)
+        if response.status_code == httpx.codes.UNAUTHORIZED:
+            logger.warning("OpenSky answered 401; refreshing the token and retrying once")
+            self._tokens.invalidate()
+            response = self._request_states(bbox)
         response.raise_for_status()
         logger.info("OpenSky credits remaining: %s", response.headers.get("X-Rate-Limit-Remaining"))
         data: dict[str, Any] = response.json()
         return data
+
+    def _request_states(self, bbox: dict[str, float]) -> httpx.Response:
+        """Send one /states/all request with the current token."""
+        headers = {"Authorization": f"Bearer {self._tokens.get_token()}"}
+        return self._http.get(self._states_url, headers=headers, params=bbox)

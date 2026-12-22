@@ -69,3 +69,25 @@ def test_get_states_server_error_raises() -> None:
 
     with pytest.raises(httpx.HTTPStatusError):
         make_client(http).get_states(TURKEY_BBOX)
+
+
+def count_token_requests(received: list[httpx.Request]) -> int:
+    return sum(1 for request in received if request.url.path.endswith("/token"))
+
+
+def test_401_refreshes_token_and_retries_once() -> None:
+    http, received = make_opensky_server(states_statuses=[401, 200])
+
+    data = make_client(http).get_states(TURKEY_BBOX)
+
+    assert data == STATES_BODY
+    assert count_token_requests(received) == 2
+
+
+def test_401_twice_raises_without_looping() -> None:
+    http, received = make_opensky_server(states_statuses=[401, 401])
+
+    with pytest.raises(httpx.HTTPStatusError):
+        make_client(http).get_states(TURKEY_BBOX)
+
+    assert count_token_requests(received) == 2
