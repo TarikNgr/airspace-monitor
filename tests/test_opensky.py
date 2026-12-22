@@ -124,3 +124,10 @@ def test_parse_retry_after_garbage_is_none() -> None:
     response = httpx.Response(429, headers={"X-Rate-Limit-Retry-After-Seconds": "soon"})
 
     assert parse_retry_after_s(response) is None
+
+
+def test_429_after_401_retry_raises_credits_exhausted() -> None:
+    http, _ = make_opensky_server(states_statuses=[401, 429])
+
+    with pytest.raises(CreditsExhaustedError):
+        make_client(http).get_states(TURKEY_BBOX)

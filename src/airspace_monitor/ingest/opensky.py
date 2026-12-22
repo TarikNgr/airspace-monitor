@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 STATES_URL = "https://opensky-network.org/api/states/all"
 # Bounding box covering Turkey, in degrees (about 114 deg^2, costs 3 credits per query)
 TURKEY_BBOX = {"lamin": 36.0, "lomin": 26.0, "lamax": 42.0, "lomax": 45.0}
+REMAINING_CREDITS_HEADER = "X-Rate-Limit-Remaining"
 RETRY_AFTER_HEADER = "X-Rate-Limit-Retry-After-Seconds"
 
 
@@ -19,7 +20,8 @@ class CreditsExhaustedError(Exception):
     """OpenSky answered 429: the credit quota for /states is used up."""
 
     def __init__(self, retry_after_s: float | None) -> None:
-        super().__init__(f"OpenSky credits exhausted; retry after {retry_after_s} s")
+        wait = "an unknown time" if retry_after_s is None else f"{retry_after_s:.0f} s"
+        super().__init__(f"OpenSky credits exhausted; retry after {wait}")
         self.retry_after_s = retry_after_s
 
 
@@ -51,6 +53,10 @@ class OpenSkyClient:
         """Return the raw /states/all response for the given bounding box.
 
         On 401 the cached token is dropped and the request is retried once.
+
+        Raises:
+            CreditsExhaustedError: OpenSky answered 429 (credit quota used up).
+            httpx.HTTPStatusError: any other error status, including a second 401.
         """
         response = self._request_states(bbox)
         if response.status_code == httpx.codes.UNAUTHORIZED:
@@ -60,7 +66,7 @@ class OpenSkyClient:
         if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
             raise CreditsExhaustedError(parse_retry_after_s(response))
         response.raise_for_status()
-        logger.info("OpenSky credits remaining: %s", response.headers.get("X-Rate-Limit-Remaining"))
+        logger.info("OpenSky credits remaining: %s", response.headers.get(REMAINING_CREDITS_HEADER))
         data: dict[str, Any] = response.json()
         return data
 
