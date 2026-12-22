@@ -146,7 +146,7 @@ Her aşama **ölçülebilir** bir kriterle biter. Kriter sağlanmadan sonraki a�
 - [x] Türkiye sınır kutusu için `/states/all` sorgusu
 - [x] 429 ve ağ hatalarında geri çekilme (backoff), kredi takibi
 - [ ] Parquet'e kayıt; kaydı gerçek zaman ya da hızlandırılmış oynatan replay aracı
-- [ ] Veri doğrulama (null konumlar, eski zaman damgaları, yer üstü/yerdeki uçaklar)
+- [x] Veri doğrulama (null konumlar, eski zaman damgaları, yer üstü/yerdeki uçaklar)
 - **Kriter:** En az 1 saatlik kayıt; replay aracı kaydı hatasız oynatıyor; kredi kullanımı loglanıyor.
 
 ### Aşama 2 — Harita
