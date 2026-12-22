@@ -145,7 +145,7 @@ Her aşama **ölçülebilir** bir kriterle biter. Kriter sağlanmadan sonraki a�
 - [x] OAuth2 client credentials ile token alma ve token yenileme (token süreli)
 - [x] Türkiye sınır kutusu için `/states/all` sorgusu
 - [x] 429 ve ağ hatalarında geri çekilme (backoff), kredi takibi
-- [ ] Parquet'e kayıt; kaydı gerçek zaman ya da hızlandırılmış oynatan replay aracı
+- [x] Parquet'e kayıt; kaydı gerçek zaman ya da hızlandırılmış oynatan replay aracı
 - [x] Veri doğrulama (null konumlar, eski zaman damgaları, yer üstü/yerdeki uçaklar)
 - **Kriter:** En az 1 saatlik kayıt; replay aracı kaydı hatasız oynatıyor; kredi kullanımı loglanıyor.
 
@@ -197,7 +197,10 @@ pytest -q
 
 > Bu bölümü her oturum sonunda güncelle (ben ya da sen, onayımla).
 
-- **Aktif aşama:** 1 — Veri toplama, kayıt ve replay
-- **Son yapılan:** `ingest/auth.py`: `ClientCredentials` (secret `repr`'de gizli) + `load_credentials()` ve 4 testi (toplam 5 test geçiyor). Öncesinde: Aşama 0 bitti, OpenSky deneme betiği çalışıyor (183 uçak, 3 kredi/sorgu doğrulandı).
-- **Sıradaki adım:** Adım 3/4: `TokenProvider` sınıfı. Kararlar: `token` + `expires_at_s` tutar; token yoksa ya da bitişe 60 sn'den az kaldıysa yeniler; saat `time.monotonic` olarak dışarıdan verilir (testte sahte saat); `client_id`/`client_secret` parametre olarak gelir; hata olursa tekrar denemez (o `OpenSkyClient`'ın işi). Adım 4: `httpx.MockTransport` ile internetsiz testler.
-- **Açık sorular:** — (Çözüldü: gizli bilgiler `credentials.json` dosyasından `load_credentials()` ile okunuyor. `TokenProvider` dosyayı bilmiyor.)
+- **Aktif aşama:** 2 — Harita (Aşama 1, 2026-12-22'de bitti)
+- **Son yapılan:** Aşama 1 tamamlandı. `ingest/` paketi: `auth.py` (token önbelleği), `opensky.py` (401 bir kez tekrar, 429 → `CreditsExhaustedError`, ağ/5xx → 1-2-4 sn backoff), `models.py` (`StateVector`), `validation.py`, `storage.py` (Parquet parça dosyaları, atomik yazma), `record.py`, `replay.py`. 53 test geçiyor. 1 saatlik kayıt: `data/sessions/20261222T181800Z` (360 sorgu, 341 tekil anlık görüntü, 356 uçak, 1.6 MB, 1077 kredi). Mülakat turu 26/50 → ikinci tur 40/50.
+- **Sıradaki adım:** README ilk sürümü (Aşama 1 sonu). Sonra Aşama 2 için PLAN: FastAPI + WebSocket + Leaflet; replay'in `handler` parametresi haritaya bağlanacak.
+- **Açık sorular:**
+  - OpenSky'ın `time` alanı sorgu zamanımızla aynı değil (aralar 1-24 sn) ve bazen aynı anlık görüntüyü iki kez döndürüyor (kayıt programı artık atlıyor). Aşama 3'te Kalman her uçağın kendi `time_position_s` zamanını kullanmalı.
+  - Uçakların ~%18'inin konumu 15 sn'den eski (`stale_position`). 15 sn sınırı Aşama 3'te yeniden değerlendirilecek.
+  - Bu kayıtta acil durum squawk'u (7500/7600/7700) yok. Aşama 4 değerlendirmesi sentetik enjeksiyona dayanacak.
