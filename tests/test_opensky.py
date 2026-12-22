@@ -6,7 +6,12 @@ import httpx
 import pytest
 
 from airspace_monitor.ingest.auth import ClientCredentials, TokenProvider
-from airspace_monitor.ingest.opensky import TURKEY_BBOX, OpenSkyClient
+from airspace_monitor.ingest.opensky import (
+    TURKEY_BBOX,
+    CreditsExhaustedError,
+    OpenSkyClient,
+    parse_retry_after_s,
+)
 
 CREDS = ClientCredentials(client_id="my-id", client_secret="my-secret")
 STATES_BODY = {"time": 1_700_000_000, "states": []}
@@ -24,6 +29,8 @@ def make_opensky_server(
         if request.url.path.endswith("/token"):
             return httpx.Response(200, json={"access_token": "token-1", "expires_in": 1800})
         status = statuses.pop(0)
+        if status == 429:
+            return httpx.Response(429, headers={"X-Rate-Limit-Retry-After-Seconds": "3600"})
         if status != 200:
             return httpx.Response(status)
         return httpx.Response(200, json=STATES_BODY, headers={"X-Rate-Limit-Remaining": "3997"})
@@ -91,3 +98,29 @@ def test_401_twice_raises_without_looping() -> None:
         make_client(http).get_states(TURKEY_BBOX)
 
     assert count_token_requests(received) == 2
+
+
+def test_429_raises_credits_exhausted_with_wait_time() -> None:
+    http, received = make_opensky_server(states_statuses=[429])
+
+    with pytest.raises(CreditsExhaustedError) as error:
+        make_client(http).get_states(TURKEY_BBOX)
+
+    assert error.value.retry_after_s == 3600.0
+    assert count_token_requests(received) == 1
+
+
+def test_parse_retry_after_reads_seconds() -> None:
+    response = httpx.Response(429, headers={"X-Rate-Limit-Retry-After-Seconds": "120"})
+
+    assert parse_retry_after_s(response) == 120.0
+
+
+def test_parse_retry_after_missing_header_is_none() -> None:
+    assert parse_retry_after_s(httpx.Response(429)) is None
+
+
+def test_parse_retry_after_garbage_is_none() -> None:
+    response = httpx.Response(429, headers={"X-Rate-Limit-Retry-After-Seconds": "soon"})
+
+    assert parse_retry_after_s(response) is None
