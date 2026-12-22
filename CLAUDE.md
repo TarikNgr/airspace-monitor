@@ -135,10 +135,10 @@ airspace-monitor/
 Her aşama **ölçülebilir** bir kriterle biter. Kriter sağlanmadan sonraki aşamaya geçme.
 
 ### Aşama 0 — Kurulum
-- [ ] Repo, `pyproject.toml`, sanal ortam, `ruff`, `pytest`
-- [ ] `.gitignore` (credentials, `.env`, `data/`)
-- [ ] GitHub Actions: her push'ta lint + test
-- [ ] `docs/requirements.md` ilk taslak
+- [x] Repo, `pyproject.toml`, sanal ortam, `ruff`, `pytest`
+- [x] `.gitignore` (credentials, `.env`, `data/`)
+- [x] GitHub Actions: her push'ta lint + test
+- [x] `docs/requirements.md` ilk taslak
 - **Kriter:** CI yeşil, boş bir test geçiyor.
 
 ### Aşama 1 — Veri toplama, kayıt ve replay
