@@ -63,3 +63,14 @@ def test_speed_zero_does_not_wait() -> None:
 def test_negative_speed_is_rejected() -> None:
     with pytest.raises(ValueError):
         replay(FRAME, lambda t, rows: None, speed=-1.0)
+
+
+def test_aircraft_recorded_twice_in_a_snapshot_is_replayed_once() -> None:
+    doubled = pd.concat(
+        [states_to_frame([PLANE, OTHER], 100), states_to_frame([PLANE, OTHER], 100)],
+        ignore_index=True,
+    )
+
+    snapshots = [(t, len(rows)) for t, rows in iter_snapshots(doubled)]
+
+    assert snapshots == [(100, 2)]

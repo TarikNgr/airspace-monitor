@@ -21,9 +21,14 @@ SnapshotHandler = Callable[[int, pd.DataFrame], None]
 
 
 def iter_snapshots(frame: pd.DataFrame) -> Iterator[tuple[int, pd.DataFrame]]:
-    """Yield (snapshot_time_s, rows of that snapshot) in time order."""
+    """Yield (snapshot_time_s, rows of that snapshot) in time order, one row per aircraft.
+
+    Recordings made before the recorder skipped repeated snapshots can hold an aircraft
+    twice in the same snapshot; the last copy is kept.
+    """
     for snapshot_time_s, rows in frame.groupby("snapshot_time_s", sort=True):
-        yield int(snapshot_time_s), rows.reset_index(drop=True)
+        unique_rows = rows.drop_duplicates(subset="icao24", keep="last")
+        yield int(snapshot_time_s), unique_rows.reset_index(drop=True)
 
 
 def replay(

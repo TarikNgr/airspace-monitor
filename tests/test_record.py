@@ -32,11 +32,16 @@ class FakeOpenSky:
     """Returns one aircraft per call; each call takes `request_time_s` of fake time."""
 
     def __init__(
-        self, fake_time: FakeTime, request_time_s: float = 0.0, fail_on_call: int | None = None
+        self,
+        fake_time: FakeTime,
+        request_time_s: float = 0.0,
+        fail_on_call: int | None = None,
+        snapshot_times_s: list[int] | None = None,
     ) -> None:
         self.fake_time = fake_time
         self.request_time_s = request_time_s
         self.fail_on_call = fail_on_call
+        self.snapshot_times_s = snapshot_times_s
         self.calls = 0
 
     def get_states(self, bbox: dict[str, float]) -> dict[str, Any]:
@@ -44,7 +49,10 @@ class FakeOpenSky:
         if self.calls == self.fail_on_call:
             raise CreditsExhaustedError(3600.0)
         self.fake_time.now_s += self.request_time_s
-        snapshot_time_s = 1000 + 10 * self.calls
+        if self.snapshot_times_s is not None:
+            snapshot_time_s = self.snapshot_times_s[self.calls - 1]
+        else:
+            snapshot_time_s = 1000 + 10 * self.calls
         return {"time": snapshot_time_s, "states": [ROW]}
 
 
@@ -90,3 +98,13 @@ def test_credits_exhausted_stops_and_keeps_data(tmp_path: Path) -> None:
 
     assert count == 2
     assert len(read_session(tmp_path)) == 2
+
+
+def test_repeated_snapshot_is_skipped(tmp_path: Path) -> None:
+    fake_time = FakeTime()
+    source = FakeOpenSky(fake_time, snapshot_times_s=[1010, 1010, 1020, 1030, 1030, 1040])
+
+    count = run(tmp_path, source, fake_time, duration_s=60, poll_interval_s=10)
+
+    assert count == 4
+    assert list(read_session(tmp_path)["snapshot_time_s"]) == [1010, 1020, 1030, 1040]

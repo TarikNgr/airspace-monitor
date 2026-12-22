@@ -50,11 +50,13 @@ def record_session(
 
     Snapshots are buffered and written as Parquet part files. Whatever is buffered is
     written even when the loop stops early (credits used up, Ctrl+C, network failure).
+    OpenSky sometimes answers two polls with the same snapshot; the repeat is skipped.
     Returns the number of snapshots recorded.
     """
     buffer: list[pd.DataFrame] = []
     part_index = 0
     snapshots = 0
+    last_snapshot_time_s: int | None = None
 
     def flush() -> None:
         nonlocal part_index
@@ -69,16 +71,20 @@ def record_session(
         while clock() - start_s < duration_s:
             poll_start_s = clock()
             data = source.get_states(bbox)
-            states = [parse_state(row) for row in data["states"] or []]
-            valid, rejected = split_valid(states, now_s=data["time"])
-            snapshots += 1
-            logger.info(
-                "Snapshot %d: %d aircraft, %d valid, rejected %s",
-                snapshots, len(states), len(valid), dict(rejected),
-            )  # fmt: skip
-            buffer.append(states_to_frame(states, snapshot_time_s=data["time"]))
-            if len(buffer) >= snapshots_per_part:
-                flush()
+            if data["time"] == last_snapshot_time_s:
+                logger.info("Same snapshot as the previous poll (time %d); skipped", data["time"])
+            else:
+                last_snapshot_time_s = data["time"]
+                states = [parse_state(row) for row in data["states"] or []]
+                valid, rejected = split_valid(states, now_s=data["time"])
+                snapshots += 1
+                logger.info(
+                    "Snapshot %d: %d aircraft, %d valid, rejected %s",
+                    snapshots, len(states), len(valid), dict(rejected),
+                )  # fmt: skip
+                buffer.append(states_to_frame(states, snapshot_time_s=data["time"]))
+                if len(buffer) >= snapshots_per_part:
+                    flush()
             # Subtract the time the request took, so polls stay poll_interval_s apart.
             sleep(max(0.0, poll_interval_s - (clock() - poll_start_s)))
     except CreditsExhaustedError as error:
