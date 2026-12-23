@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>airspace-monitor</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"
+        crossorigin="">
+  <style>
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    #map { position: absolute; inset: 0; }
+    #status {
+      position: absolute; top: 10px; right: 10px; z-index: 1000;
+      background: rgba(255, 255, 255, 0.92); padding: 8px 12px; border-radius: 6px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); font-size: 14px;
+    }
+    .aircraft-icon svg { width: 20px; height: 20px; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="status">Bağlanıyor…</div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"
+          crossorigin=""></script>
+  <script>
+    // ===== Map drawing =====================================================================
+
+    const TURKEY_CENTER = [39.0, 35.0];
+    const TURKEY_ZOOM = 6;
+    // Last 20 positions per aircraft: at ~10 s between snapshots, about 3 minutes of path.
+    const TRAIL_LENGTH = 20;
+    const M_TO_FT = 3.28084;
+    const MPS_TO_KT = 1.94384;
+    const AIRBORNE_COLOR = "#1f6feb";
+    const GROUND_COLOR = "#888888";
+
+    const map = L.map("map").setView(TURKEY_CENTER, TURKEY_ZOOM);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' +
+        ' | data: <a href="https://opensky-network.org">OpenSky Network</a>',
+    }).addTo(map);
+
+    // icao24 -> { marker, trail, positions }
+    const aircraftById = new Map();
+
+    // Text from the data (e.g. a callsign) must never be read as HTML.
+    function escapeHtml(text) {
+      return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+    }
+
+    function planeIcon(headingDeg, onGround) {
+      const color = onGround ? GROUND_COLOR : AIRBORNE_COLOR;
+      const angleDeg = headingDeg ?? 0;
+      return L.divIcon({
+        className: "aircraft-icon",
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+        html:
+          `<svg viewBox="0 0 20 20" style="transform: rotate(${angleDeg}deg)">` +
+          `<path d="M10 1 L17 18 L10 14 L3 18 Z" fill="${color}" stroke="white" stroke-width="1"/>` +
+          `</svg>`,
+      });
+    }
+
+    function describe(a) {
+      const name = escapeHtml(a.callsign ?? a.icao24);
+      const altitude = a.altitude_m == null ? "?"
+        : `${Math.round(a.altitude_m)} m (${Math.round(a.altitude_m * M_TO_FT)} ft)`;
+      const speed = a.velocity_mps == null ? "?"
+        : `${Math.round(a.velocity_mps)} m/s (${Math.round(a.velocity_mps * MPS_TO_KT)} kt)`;
+      return `<b>${name}</b><br>İrtifa: ${altitude}<br>Hız: ${speed}`;
+    }
+
+    // Draw one snapshot: move known aircraft, add new ones, remove the ones that are gone.
+    function updateAircraft(aircraftList) {
+      const seen = new Set();
+      for (const a of aircraftList) {
+        seen.add(a.icao24);
+        const position = [a.lat_deg, a.lon_deg];
+        let entry = aircraftById.get(a.icao24);
+        if (!entry) {
+          const marker = L.marker(position).addTo(map).bindTooltip("");
+          const trail = L.polyline([], { color: AIRBORNE_COLOR, weight: 1.5, opacity: 0.6 }).addTo(map);
+          entry = { marker, trail, positions: [] };
+          aircraftById.set(a.icao24, entry);
+        }
+        entry.positions.push(position);
+        if (entry.positions.length > TRAIL_LENGTH) entry.positions.shift();
+        entry.marker.setLatLng(position);
+        entry.marker.setIcon(planeIcon(a.heading_deg, a.on_ground));
+        entry.marker.setTooltipContent(describe(a));
+        entry.trail.setLatLngs(entry.positions);
+      }
+      for (const [id, entry] of aircraftById) {
+        if (!seen.has(id)) {
+          entry.marker.remove();
+          entry.trail.remove();
+          aircraftById.delete(id);
+        }
+      }
+    }
+
+    function setStatus(text) {
+      document.getElementById("status").textContent = text;
+    }
+
+    function showSnapshot(message) {
+      updateAircraft(message.aircraft);
+      const clockUtc = new Date(message.time_s * 1000).toISOString().slice(11, 19);
+      setStatus(`${clockUtc} UTC · ${message.aircraft.length} uçak`);
+    }
+    // ===== Data connection =================================================================
+    let replayEnded = false;
+    const socket = new WebSocket(`ws://${location.host}/ws`);
+
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.type === "snapshot") {
+        showSnapshot(message);
+      } else if (message.type === "end") {
+        replayEnded = true;
+        setStatus("Replay bitti. Yeniden izlemek için sayfayı yenileyin.");
+      }
+    };
+
+    socket.onclose = () => {
+      if (!replayEnded) setStatus("Bağlantı kesildi. Sunucu çalışıyor mu?");
+    };
+  </script>
+</body>
+</html>
