@@ -197,15 +197,11 @@ pytest -q
 
 > Bu bölümü her oturum sonunda güncelle (ben ya da sen, onayımla).
 
-- **Aktif aşama:** 2 — Harita (Aşama 1, 2026-12-22'de bitti)
-- **Son yapılan (2026-12-23):** README ilk sürümü. Aşama 2'nin ilk iki maddesi: `api/messages.py` (anlık görüntü → harita JSON'u), `api/server.py` (`/`, `/health`, `/ws` replay, sadece 127.0.0.1), `web/index.html` (Leaflet: yönlü oklar, 20 noktalık iz, bilgi kutusu, durum çubuğu; WebSocket kısmını Tarık yazdı). 59 test geçiyor, CI yeşil (`3fbc769`). `.vscode/settings.json` sona yeni satır ekliyor (W292 bitti).
+- **Aktif aşama:** 3 — İz takibi (Aşama 2, 2026-12-23'te bitti)
+- **Son yapılan (2026-12-23):** Aşama 2 tamamlandı. `api/messages.py` (anlık görüntü → harita JSON'u), `api/server.py` (`create_app()`, `/`, `/health`, `/ws`; replay ya da `--live`, sadece 127.0.0.1), `api/broadcast.py` (tek OpenSky sorgusu → bütün sekmeler), `web/index.html` (Leaflet: yönlü oklar, 20 noktalık iz, bilgi kutusu, CANLI/REPLAY durum çubuğu; `escapeHtml` ile XSS koruması). `record_session` artık `on_snapshot` ve `stop` alıyor; canlı modda `asyncio.to_thread` içinde çalışıyor. 66 test, CI yeşil. 5 dk canlı deneme: 3 sekme, 30 sorgu, 90 kredi, 228 uçak (`data/sessions/20261223T125457Z`). README'de GIF (`docs/img/map-replay.gif`). Mülakat turu 17/50 → ikinci tur 31/50; zayıf konular: event loop / blocking I/O (thread yükü azaltmaz, beklemeyi event loop'tan çıkarır) ve WebSocket vs polling.
+- **Bilinen küçük eksik:** Canlı oturum süresi dolunca sunucu kapanmıyor, açık bekliyor (sayfa "Canlı oturum bitti" gösteriyor).
 - **Aşama 1 özeti:** Aşama 1 tamamlandı. `ingest/` paketi: `auth.py` (token önbelleği), `opensky.py` (401 bir kez tekrar, 429 → `CreditsExhaustedError`, ağ/5xx → 1-2-4 sn backoff), `models.py` (`StateVector`), `validation.py`, `storage.py` (Parquet parça dosyaları, atomik yazma), `record.py`, `replay.py`. 53 test geçiyor. 1 saatlik kayıt: `data/sessions/20261222T181800Z` (360 sorgu, 341 tekil anlık görüntü, 356 uçak, 1.6 MB, 1077 kredi). Mülakat turu 26/50 → ikinci tur 40/50.
-- **Sıradaki adım:** Aşama 2 / Adım 6: canlı ve replay modu. Kararlar (Tarık onayladı, gerekçeleri Claude önerdi):
-  1. Canlı modda sunucuda **tek bir arka plan görevi** OpenSky'ı 10 sn'de bir sorgular ve sonucu bağlı bütün sekmelere yayınlar (broadcast). Kredi harcaması sekme sayısından bağımsız. Canlı veri aynı zamanda diske kaydedilir.
-  2. Mod **sunucu başlatılırken** seçilir (`session_dir` → replay, `--live` → canlı), sayfada düğme yok: yanlışlıkla kredi harcanmaz, kimlik bilgisi yalnızca canlı modda okunur. Sayfa hangi modda olduğunu durum çubuğunda gösterir.
-  3. İki mod da aynı mesaj biçimini (`snapshot_to_message`) kullanır; harita verinin kaynağını bilmez, Aşama 3'te takipçi tek bir noktaya eklenir.
-  4. Global `app.state` yerine `create_app(...)` ile her teste kendi uygulaması.
-  Sonra: README GIF, `MÜLAKAT:` turu.
+- **Sıradaki adım:** Aşama 3 için PLAN: önce WGS84 → yerel ENU dönüşümü (Tarık yazar, mentor modu), sonra sentetik iz üretici. Kalman'a geçmeden önce `AÇIKLA:` ile durum vektörü, F, Q, R, P kavramları.
 - **Açık sorular:**
   - OpenSky'ın `time` alanı sorgu zamanımızla aynı değil (aralar 1-24 sn) ve bazen aynı anlık görüntüyü iki kez döndürüyor (kayıt programı artık atlıyor). Aşama 3'te Kalman her uçağın kendi `time_position_s` zamanını kullanmalı.
   - Ölçümlerin %19.6'sının konumu 15 sn'den eski (`stale_position`, 1 saatlik kaydın ortalaması). 15 sn sınırı Aşama 3'te yeniden değerlendirilecek.
