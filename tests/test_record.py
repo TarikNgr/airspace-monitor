@@ -1,5 +1,6 @@
 """Tests for the recording loop: fake OpenSky, fake clock, no waiting."""
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -108,3 +109,31 @@ def test_repeated_snapshot_is_skipped(tmp_path: Path) -> None:
 
     assert count == 4
     assert list(read_session(tmp_path)["snapshot_time_s"]) == [1010, 1020, 1030, 1040]
+
+
+def test_each_new_snapshot_is_passed_to_on_snapshot(tmp_path: Path) -> None:
+    fake_time = FakeTime()
+    source = FakeOpenSky(fake_time, snapshot_times_s=[1010, 1010, 1020])
+    seen: list[tuple[int, int]] = []
+
+    run(
+        tmp_path, source, fake_time, duration_s=30, poll_interval_s=10,
+        on_snapshot=lambda time_s, rows: seen.append((time_s, len(rows))),
+    )  # fmt: skip
+
+    assert seen == [(1010, 1), (1020, 1)]
+
+
+def test_stop_event_ends_the_loop_and_keeps_data(tmp_path: Path) -> None:
+    fake_time = FakeTime()
+    source = FakeOpenSky(fake_time)
+    stop = threading.Event()
+
+    def stop_after_two(time_s: int, rows: object) -> None:
+        if time_s == 1020:
+            stop.set()
+
+    count = run(tmp_path, source, fake_time, duration_s=600, on_snapshot=stop_after_two, stop=stop)
+
+    assert count == 2
+    assert len(read_session(tmp_path)) == 2

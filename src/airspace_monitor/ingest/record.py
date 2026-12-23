@@ -5,6 +5,7 @@ Run: python -m airspace_monitor.ingest.record --minutes 60
 
 import argparse
 import logging
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -45,13 +46,16 @@ def record_session(
     snapshots_per_part: int = SNAPSHOTS_PER_PART,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    on_snapshot: Callable[[int, pd.DataFrame], None] | None = None,
+    stop: threading.Event | None = None,
 ) -> int:
     """Poll `source` every `poll_interval_s` until `duration_s` has passed.
 
     Snapshots are buffered and written as Parquet part files. Whatever is buffered is
     written even when the loop stops early (credits used up, Ctrl+C, network failure).
     OpenSky sometimes answers two polls with the same snapshot; the repeat is skipped.
-    Returns the number of snapshots recorded.
+    `on_snapshot` is called with each new snapshot (the live map uses it). Setting `stop`
+    ends the loop after the current poll. Returns the number of snapshots recorded.
     """
     buffer: list[pd.DataFrame] = []
     part_index = 0
@@ -68,7 +72,7 @@ def record_session(
 
     start_s = clock()
     try:
-        while clock() - start_s < duration_s:
+        while clock() - start_s < duration_s and not (stop is not None and stop.is_set()):
             poll_start_s = clock()
             data = source.get_states(bbox)
             if data["time"] == last_snapshot_time_s:
@@ -82,7 +86,10 @@ def record_session(
                     "Snapshot %d: %d aircraft, %d valid, rejected %s",
                     snapshots, len(states), len(valid), dict(rejected),
                 )  # fmt: skip
-                buffer.append(states_to_frame(states, snapshot_time_s=data["time"]))
+                frame = states_to_frame(states, snapshot_time_s=data["time"])
+                buffer.append(frame)
+                if on_snapshot is not None:
+                    on_snapshot(data["time"], frame)
                 if len(buffer) >= snapshots_per_part:
                     flush()
             # Subtract the time the request took, so polls stay poll_interval_s apart.

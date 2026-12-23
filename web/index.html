@@ -109,10 +109,13 @@
       document.getElementById("status").textContent = text;
     }
 
+    // "CANLI" or "REPLAY", set by the server's hello message.
+    let modeLabel = "";
+
     function showSnapshot(message) {
       updateAircraft(message.aircraft);
       const clockUtc = new Date(message.time_s * 1000).toISOString().slice(11, 19);
-      setStatus(`${clockUtc} UTC · ${message.aircraft.length} uçak`);
+      setStatus(`${modeLabel} · ${clockUtc} UTC · ${message.aircraft.length} uçak`);
     }
     // ===== Data connection =================================================================
     let replayEnded = false;
@@ -120,11 +123,16 @@
 
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data);
-      if (message.type === "snapshot") {
+      if (message.type === "hello") {
+        modeLabel = message.mode === "live" ? "CANLI" : "REPLAY";
+        setStatus(`${modeLabel} · veri bekleniyor…`);
+      } else if (message.type === "snapshot") {
         showSnapshot(message);
       } else if (message.type === "end") {
         replayEnded = true;
-        setStatus("Replay bitti. Yeniden izlemek için sayfayı yenileyin.");
+        setStatus(modeLabel === "CANLI"
+          ? "Canlı oturum bitti (süre doldu ya da kredi bitti)."
+          : "Replay bitti. Yeniden izlemek için sayfayı yenileyin.");
       }
     };
 

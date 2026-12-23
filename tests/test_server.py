@@ -1,13 +1,15 @@
 """Tests for the map web server: page, health check and WebSocket replay."""
 
 from dataclasses import replace
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
 from fastapi.testclient import TestClient
 
-from airspace_monitor.api.server import app
+from airspace_monitor.api.server import LiveConfig, create_app
 from airspace_monitor.ingest.models import parse_state
-from airspace_monitor.ingest.storage import states_to_frame
+from airspace_monitor.ingest.storage import read_session, states_to_frame
 
 PLANE = parse_state([
     "4b1805", "THY1234 ", "Turkey", 100, 100, 32.85, 39.93, 10668.0, False,
@@ -21,9 +23,7 @@ def make_client(snapshot_times_s: list[int]) -> TestClient:
         states_to_frame([replace(PLANE, latitude_deg=39.0 + i)], snapshot_time_s=t)
         for i, t in enumerate(snapshot_times_s)
     ]
-    app.state.frame = pd.concat(frames, ignore_index=True)
-    app.state.speed = 0.0
-    return TestClient(app)
+    return TestClient(create_app(pd.concat(frames, ignore_index=True), speed=0.0))
 
 
 def test_health_says_ok() -> None:
@@ -44,8 +44,43 @@ def test_websocket_sends_snapshots_in_order_then_end() -> None:
     client = make_client([100, 110, 120])
 
     with client.websocket_connect("/ws") as websocket:
-        messages = [websocket.receive_json() for _ in range(4)]
+        messages = [websocket.receive_json() for _ in range(5)]
 
+    assert messages[0] == {"type": "hello", "mode": "replay"}
+    messages = messages[1:]
     assert [m["type"] for m in messages] == ["snapshot", "snapshot", "snapshot", "end"]
     assert [m["time_s"] for m in messages[:3]] == [100, 110, 120]
     assert [m["aircraft"][0]["lat_deg"] for m in messages[:3]] == [39.0, 40.0, 41.0]
+
+
+ROW = [
+    "4b1805", "THY1234 ", "Turkey", 100, 100, 32.85, 39.93, 10668.0, False,
+    240.5, 87.3, -0.33, None, 10900.0, "1234", False, 0,
+]  # fmt: skip
+
+
+class FakeOpenSky:
+    """Answers every poll with a new snapshot of one aircraft; no network, no credits."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def get_states(self, bbox: dict[str, float]) -> dict[str, Any]:
+        self.calls += 1
+        return {"time": 1000 + 10 * self.calls, "states": [ROW]}
+
+
+def test_live_mode_sends_new_snapshots_to_the_browser_and_records_them(tmp_path: Path) -> None:
+    live = LiveConfig(FakeOpenSky(), tmp_path, duration_s=60, poll_interval_s=0.01)
+
+    with TestClient(create_app(live=live)) as client:
+        with client.websocket_connect("/ws") as websocket:
+            hello = websocket.receive_json()
+            first = websocket.receive_json()
+            second = websocket.receive_json()
+
+    assert hello == {"type": "hello", "mode": "live"}
+    assert first["type"] == second["type"] == "snapshot"
+    assert second["time_s"] > first["time_s"]
+    # Leaving the with-block stopped the server, which wrote what it had polled to disk.
+    assert len(read_session(tmp_path)) >= 2
