@@ -202,5 +202,5 @@ pytest -q
 - **Sıradaki adım:** README ilk sürümü (Aşama 1 sonu). Sonra Aşama 2 için PLAN: FastAPI + WebSocket + Leaflet; replay'in `handler` parametresi haritaya bağlanacak.
 - **Açık sorular:**
   - OpenSky'ın `time` alanı sorgu zamanımızla aynı değil (aralar 1-24 sn) ve bazen aynı anlık görüntüyü iki kez döndürüyor (kayıt programı artık atlıyor). Aşama 3'te Kalman her uçağın kendi `time_position_s` zamanını kullanmalı.
-  - Uçakların ~%18'inin konumu 15 sn'den eski (`stale_position`). 15 sn sınırı Aşama 3'te yeniden değerlendirilecek.
+  - Ölçümlerin %19.6'sının konumu 15 sn'den eski (`stale_position`, 1 saatlik kaydın ortalaması). 15 sn sınırı Aşama 3'te yeniden değerlendirilecek.
   - Bu kayıtta acil durum squawk'u (7500/7600/7700) yok. Aşama 4 değerlendirmesi sentetik enjeksiyona dayanacak.

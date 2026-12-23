@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from airspace_monitor.ingest.models import StateVector
 
 # A position older than this is not where the aircraft is now. OpenSky still sends such
-# positions (about 18 % of reports in a test query on 2026-12-22), so we filter them here.
+# positions (19.6 % of reports in the 1-hour recording of 2026-12-22), so we filter them here.
 # 15 s is a first guess; revisit in phase 3 when the tracker uses the report timestamps.
 MAX_POSITION_AGE_S = 15
 
