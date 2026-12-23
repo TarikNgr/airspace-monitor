@@ -150,8 +150,8 @@ Her aşama **ölçülebilir** bir kriterle biter. Kriter sağlanmadan sonraki a�
 - **Kriter:** En az 1 saatlik kayıt; replay aracı kaydı hatasız oynatıyor; kredi kullanımı loglanıyor.
 
 ### Aşama 2 — Harita
-- [ ] FastAPI + WebSocket ile anlık durum yayını
-- [ ] Leaflet haritada uçaklar, yön ve iz kuyruğu
+- [x] FastAPI + WebSocket ile anlık durum yayını
+- [x] Leaflet haritada uçaklar, yön ve iz kuyruğu
 - [ ] Canlı ve replay modu arasında geçiş
 - **Kriter:** Replay verisiyle harita akıcı güncelleniyor; README'ye GIF eklendi.
 
@@ -198,8 +198,14 @@ pytest -q
 > Bu bölümü her oturum sonunda güncelle (ben ya da sen, onayımla).
 
 - **Aktif aşama:** 2 — Harita (Aşama 1, 2026-12-22'de bitti)
-- **Son yapılan:** Aşama 1 tamamlandı. `ingest/` paketi: `auth.py` (token önbelleği), `opensky.py` (401 bir kez tekrar, 429 → `CreditsExhaustedError`, ağ/5xx → 1-2-4 sn backoff), `models.py` (`StateVector`), `validation.py`, `storage.py` (Parquet parça dosyaları, atomik yazma), `record.py`, `replay.py`. 53 test geçiyor. 1 saatlik kayıt: `data/sessions/20261222T181800Z` (360 sorgu, 341 tekil anlık görüntü, 356 uçak, 1.6 MB, 1077 kredi). Mülakat turu 26/50 → ikinci tur 40/50.
-- **Sıradaki adım:** README ilk sürümü (Aşama 1 sonu). Sonra Aşama 2 için PLAN: FastAPI + WebSocket + Leaflet; replay'in `handler` parametresi haritaya bağlanacak.
+- **Son yapılan (2026-12-23):** README ilk sürümü. Aşama 2'nin ilk iki maddesi: `api/messages.py` (anlık görüntü → harita JSON'u), `api/server.py` (`/`, `/health`, `/ws` replay, sadece 127.0.0.1), `web/index.html` (Leaflet: yönlü oklar, 20 noktalık iz, bilgi kutusu, durum çubuğu; WebSocket kısmını Tarık yazdı). 59 test geçiyor, CI yeşil (`3fbc769`). `.vscode/settings.json` sona yeni satır ekliyor (W292 bitti).
+- **Aşama 1 özeti:** Aşama 1 tamamlandı. `ingest/` paketi: `auth.py` (token önbelleği), `opensky.py` (401 bir kez tekrar, 429 → `CreditsExhaustedError`, ağ/5xx → 1-2-4 sn backoff), `models.py` (`StateVector`), `validation.py`, `storage.py` (Parquet parça dosyaları, atomik yazma), `record.py`, `replay.py`. 53 test geçiyor. 1 saatlik kayıt: `data/sessions/20261222T181800Z` (360 sorgu, 341 tekil anlık görüntü, 356 uçak, 1.6 MB, 1077 kredi). Mülakat turu 26/50 → ikinci tur 40/50.
+- **Sıradaki adım:** Aşama 2 / Adım 6: canlı ve replay modu. Kararlar (Tarık onayladı, gerekçeleri Claude önerdi):
+  1. Canlı modda sunucuda **tek bir arka plan görevi** OpenSky'ı 10 sn'de bir sorgular ve sonucu bağlı bütün sekmelere yayınlar (broadcast). Kredi harcaması sekme sayısından bağımsız. Canlı veri aynı zamanda diske kaydedilir.
+  2. Mod **sunucu başlatılırken** seçilir (`session_dir` → replay, `--live` → canlı), sayfada düğme yok: yanlışlıkla kredi harcanmaz, kimlik bilgisi yalnızca canlı modda okunur. Sayfa hangi modda olduğunu durum çubuğunda gösterir.
+  3. İki mod da aynı mesaj biçimini (`snapshot_to_message`) kullanır; harita verinin kaynağını bilmez, Aşama 3'te takipçi tek bir noktaya eklenir.
+  4. Global `app.state` yerine `create_app(...)` ile her teste kendi uygulaması.
+  Sonra: README GIF, `MÜLAKAT:` turu.
 - **Açık sorular:**
   - OpenSky'ın `time` alanı sorgu zamanımızla aynı değil (aralar 1-24 sn) ve bazen aynı anlık görüntüyü iki kez döndürüyor (kayıt programı artık atlıyor). Aşama 3'te Kalman her uçağın kendi `time_position_s` zamanını kullanmalı.
   - Ölçümlerin %19.6'sının konumu 15 sn'den eski (`stale_position`, 1 saatlik kaydın ortalaması). 15 sn sınırı Aşama 3'te yeniden değerlendirilecek.
