@@ -21,8 +21,8 @@ son ~3 dakikalık izi.*
 | 0 | Kurulum: paket yapısı, lint, test, CI | ✅ Bitti |
 | 1 | Veri toplama, kayıt ve tekrar oynatma (replay) | ✅ Bitti |
 | 2 | Canlı harita (FastAPI + WebSocket + Leaflet) | ✅ Bitti |
-| 3 | İz takibi: koordinat dönüşümü, Kalman filtresi, veri ilişkilendirme | ⏳ Sırada |
-| 4 | Anormallik tespiti: kurallar ve Isolation Forest | |
+| 3 | İz takibi: koordinat dönüşümü, Kalman filtresi, veri ilişkilendirme | ✅ Bitti |
+| 4 | Anormallik tespiti: kurallar ve Isolation Forest | ⏳ Sırada |
 | 5 | Docker ile tek komutla çalıştırma, sonuçların yayını | |
 
 ## Aşama 1 sonuçları
@@ -48,6 +48,23 @@ son ~3 dakikalık izi.*
   tekrarı atlıyor, replay de eski kayıtlardaki çiftleri temizliyor.
 - **Zaman farkı.** OpenSky'ın cevaptaki zamanı bizim sorgu zamanımızla aynı değil, aralar 1 ile 24 saniye
   arasında değişiyor. Bu yüzden takip algoritması her uçağın kendi konum zamanını kullanacak.
+
+## Aşama 3 sonuçları
+
+Kalman filtresi numpy ile sıfırdan yazıldı (hazır takip kütüphanesi yok). Ayrıntılar ve yeniden üretme
+komutları: [`docs/results-phase3.md`](docs/results-phase3.md).
+
+| Ölçüm | Sonuç |
+|---|---|
+| Sentetik düz uçuş, konum RMSE | ham ölçüm 69 m → Kalman **39 m** (%43 iyileşme, hedef ≥ %30) |
+| Sentetik 3°/s dönüş, aynı ayar | **1 364 m**: sabit hız modeli dönüşte geride kalıyor |
+| Gerçek 1 saatlik kayıt, uçak başına iz | 2.94 → **1.67** (konum zamanı dead reckoning ile düzeltilince) |
+| Gerçek kayıt, iz saflığı | %99: bir iz neredeyse hiç iki uçağı karıştırmıyor |
+
+![Düz ve dönüşlü uçuş için konum RMSE'sinin Q ayarına göre değişimi](docs/img/cv_kalman_q_sweep.png)
+
+İki eğrinin aynı anda ham ölçümün altında kaldığı bir Q yok: tek bir sabit hız modeli hem düz uçuşu hem
+dönüşü iyi takip edemiyor. Bu, birden çok modeli birlikte çalıştıran IMM'in gerekçesi.
 
 ## Nasıl çalışıyor
 
@@ -85,6 +102,18 @@ Harita kodu `src/airspace_monitor/api/` ve `web/` altında:
 | `broadcast.py` | Canlı modda tek bir OpenSky sorgusunun sonucunu açık olan bütün sekmelere gönderir |
 | `web/index.html` | Leaflet haritası: yönüne göre dönen uçak okları, iz, bilgi kutusu, durum çubuğu |
 
+Takip kodu `src/airspace_monitor/geo/`, `sim/` ve `tracking/` altında:
+
+| Modül | Ne yapar |
+|---|---|
+| `geo/enu.py` | WGS84 → ECEF → yerel ENU (doğu/kuzey/yukarı, metre). Düz Dünya yaklaşımı da var, hatası ölçüldü |
+| `sim/trajectory.py` | Gerçek yolu bilinen sahte uçuşlar: düz, sabit dönüşlü, Gauss gürültülü ölçümler |
+| `tracking/kalman.py` | Sabit hızlı Kalman filtresi: predict, update, Mahalanobis uzaklığı |
+| `tracking/association.py` | Kapı (gating) ve açgözlü en yakın komşu eşleştirme |
+| `tracking/tracker.py` | İz yaşam döngüsü: aday iz, 3 ölçümde onay, 60 sn sessizlikte silme |
+| `tracking/reports.py` | OpenSky anlık görüntüsünü takipçi ölçümlerine çevirir, konum zamanını düzeltir |
+| `tracking/metrics.py` | Konum RMSE'si |
+
 ## Kurulum
 
 Gerekenler: Python 3.11+ ve ücretsiz bir [OpenSky hesabı](https://opensky-network.org/).
@@ -120,6 +149,12 @@ python -m airspace_monitor.api.server data/sessions/<kayıt-klasörü> --speed 1
 # Haritada canlı izle (5 dakika ≈ 90 kredi). Canlı veri aynı anda diske de kaydedilir.
 python -m airspace_monitor.api.server --live --minutes 5
 
+# Kalman filtresini sentetik veride ölç, grafikleri docs/img/ altına yaz
+python notebooks/evaluate_cv_kalman.py
+
+# Takipçiyi gerçek bir kayıtta çalıştır ve puanla
+python notebooks/evaluate_tracker_on_recording.py data/sessions/<kayıt-klasörü>
+
 # Testler ve kod kalitesi
 pytest
 ruff check .
@@ -142,10 +177,17 @@ ruff check .
   ve 90 kredi harcandı. Her sekme kendi sorgusunu atsaydı kredi sekme sayısıyla katlanırdı.
 - **Canlı ve replay aynı mesaj biçimini kullanır.** Harita verinin nereden geldiğini bilmez. Aşama 3'teki
   takip algoritması da tek bir noktaya eklenecek.
+- **Takip yatayda tam ENU, dikeyde barometrik irtifa ile yapılır.** Düz Dünya yaklaşımı Türkiye'nin
+  uçlarında 47 km yatay hata yapıyor; ENU'nun "yukarı" değeri ise Dünya'nın eğriliği yüzünden uzakta irtifa
+  değil. Gerekçe ve ölçüm: [ADR 0001](docs/adr/0001-koordinat-sistemi.md).
+- **Takipçi uçak kimliğini kullanmaz.** OpenSky `icao24` veriyor ama radar gibi kimliksiz sensörlerde de
+  çalışabilmesi için takipçi yalnızca konuma bakıyor. Kimlik sadece takipçiyi puanlamak için kullanılıyor.
 
 ## Dokümanlar
 
-Gereksinimler ve ölçülebilir hedefler [`docs/requirements.md`](docs/requirements.md) dosyasında.
+- Gereksinimler ve ölçülebilir hedefler: [`docs/requirements.md`](docs/requirements.md)
+- Aşama 3 sonuçları: [`docs/results-phase3.md`](docs/results-phase3.md)
+- Mimari karar kayıtları: [`docs/adr/`](docs/adr/)
 
 ## Veri kaynağı
 

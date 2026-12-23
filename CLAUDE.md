@@ -157,10 +157,10 @@ Her aşama **ölçülebilir** bir kriterle biter. Kriter sağlanmadan sonraki a�
 
 ### Aşama 3 — İz takibi (projenin kalbi)
 - [x] WGS84 → yerel ENU dönüşümü
-- [ ] Sentetik iz üretici (düz uçuş + dönüş + gürültü, bilinen ground truth)
-- [ ] Sabit hız (CV) modeli Kalman filtresi, numpy ile sıfırdan
-- [ ] Veri ilişkilendirme: gating + en yakın komşu (sonra GNN)
-- [ ] İz yaşam döngüsü: başlatma, onaylama, silme
+- [x] Sentetik iz üretici (düz uçuş + dönüş + gürültü, bilinen ground truth)
+- [x] Sabit hız (CV) modeli Kalman filtresi, numpy ile sıfırdan
+- [x] Veri ilişkilendirme: gating + en yakın komşu (sonra GNN)
+- [x] İz yaşam döngüsü: başlatma, onaylama, silme
 - [ ] (İleri) Dönüş için CT modeli veya IMM
 - **Kriter:** Sentetik veride ham ölçüme göre konum RMSE'sinde ölçülmüş iyileşme; sonuç tablosu ve grafik `docs/`'ta.
 
@@ -197,13 +197,13 @@ pytest -q
 
 > Bu bölümü her oturum sonunda güncelle (ben ya da sen, onayımla).
 
-- **Aktif aşama:** 3 — İz takibi (Aşama 2, 2026-12-23'te bitti)
-- **Son yapılan (2026-12-23):** Aşama 2 tamamlandı. `api/messages.py` (anlık görüntü → harita JSON'u), `api/server.py` (`create_app()`, `/`, `/health`, `/ws`; replay ya da `--live`, sadece 127.0.0.1), `api/broadcast.py` (tek OpenSky sorgusu → bütün sekmeler), `web/index.html` (Leaflet: yönlü oklar, 20 noktalık iz, bilgi kutusu, CANLI/REPLAY durum çubuğu; `escapeHtml` ile XSS koruması). `record_session` artık `on_snapshot` ve `stop` alıyor; canlı modda `asyncio.to_thread` içinde çalışıyor. 66 test, CI yeşil. 5 dk canlı deneme: 3 sekme, 30 sorgu, 90 kredi, 228 uçak (`data/sessions/20261223T125457Z`). README'de GIF (`docs/img/map-replay.gif`). Mülakat turu 17/50 → ikinci tur 31/50; zayıf konular: event loop / blocking I/O (thread yükü azaltmaz, beklemeyi event loop'tan çıkarır) ve WebSocket vs polling.
+- **Aktif aşama:** 4 — Anormallik tespiti (Aşama 3, 2026-12-23'te bitti)
+- **Son yapılan (2026-12-23):** Aşama 3 tamamlandı. `geo/enu.py` (tam WGS84 → ENU, ADR 0001), `sim/trajectory.py` (düz, dönüş, gürültü), `tracking/kalman.py` (CV Kalman numpy ile sıfırdan, Mahalanobis), `association.py` (9.21 kapı + açgözlü NN), `tracker.py` (aday → 3 ölçümde onay → 15/60 sn sessizlikte silme), `reports.py` (anlık görüntü → ENU, dead reckoning), `metrics.py` (RMSE). 108 test. Sonuçlar `docs/results-phase3.md`: sentetik düz uçuşta RMSE 69 → 39 m (%43, NFR-4 sağlandı), 3°/s dönüşte aynı ayarla 1 364 m; gerçek kayıtta uçak başına iz 2.94 → 1.67 (dead reckoning), saflık %99.
 - **Bilinen küçük eksik:** Canlı oturum süresi dolunca sunucu kapanmıyor, açık bekliyor (sayfa "Canlı oturum bitti" gösteriyor).
+- **Aşama 3'ten açık kalanlar:** GNN (Macar algoritması, açgözlü NN'in sınırını gösteren test var), IMM (dönüş), gerçek kayıtta kalan kopmaların sebeplere göre sayılması, takipçi çıktısının haritaya bağlanması.
 - **Aşama 1 özeti:** Aşama 1 tamamlandı. `ingest/` paketi: `auth.py` (token önbelleği), `opensky.py` (401 bir kez tekrar, 429 → `CreditsExhaustedError`, ağ/5xx → 1-2-4 sn backoff), `models.py` (`StateVector`), `validation.py`, `storage.py` (Parquet parça dosyaları, atomik yazma), `record.py`, `replay.py`. 53 test geçiyor. 1 saatlik kayıt: `data/sessions/20261222T181800Z` (360 sorgu, 341 tekil anlık görüntü, 356 uçak, 1.6 MB, 1077 kredi). Mülakat turu 26/50 → ikinci tur 40/50.
-- **Aşama 3 ilerleme (2026-12-23):** `geo/enu.py`: `to_enu_flat` (küre, düz harita), `to_ecef` ve `to_enu` (tam WGS84). 76 test. ADR 0001: yatayda `to_enu` (başlangıç 39° K, 35.5° D), dikeyde `baro_altitude_m`; düz formül Edirne'de 47 km hata yapıyor, ENU "yukarı" uzakta irtifa değil.
-- **Sıradaki adım:** Sentetik iz üretici (`sim/`): düz uçuş + dönüş, bilinen ground truth, ayarlanabilir ölçüm gürültüsü. Önce `PLAN:`.
+- **Sıradaki adım:** Aşama 4 için `PLAN:`: önce kural tabanlı anormallikler (acil squawk 7500/7600/7700, ani irtifa kaybı, uzun sinyal kaybı, tur atma), değerlendirme için sentetik anormallik enjeksiyonu. Önce Aşama 3 `MÜLAKAT:` turu.
 - **Açık sorular:**
-  - OpenSky'ın `time` alanı sorgu zamanımızla aynı değil (aralar 1-24 sn) ve bazen aynı anlık görüntüyü iki kez döndürüyor (kayıt programı artık atlıyor). Aşama 3'te Kalman her uçağın kendi `time_position_s` zamanını kullanmalı.
+  - OpenSky'ın `time` alanı sorgu zamanımızla aynı değil (aralar 1-24 sn) ve bazen aynı anlık görüntüyü iki kez döndürüyor (kayıt programı artık atlıyor). Her uçağın konum yaşı farklı: Aşama 3'te dead reckoning ile çözüldü (`tracking/reports.py`).
   - Ölçümlerin %19.6'sının konumu 15 sn'den eski (`stale_position`, 1 saatlik kaydın ortalaması). 15 sn sınırı Aşama 3'te yeniden değerlendirilecek.
   - Bu kayıtta acil durum squawk'u (7500/7600/7700) yok. Aşama 4 değerlendirmesi sentetik enjeksiyona dayanacak.
