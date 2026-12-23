@@ -95,3 +95,13 @@ class ConstantVelocityKalman:
         K = self.P @ H.T @ np.linalg.inv(S)  # Kalman gain: how much to trust the measurement
         self.x = self.x + K @ innovation
         self.P = (np.eye(4) - K @ H) @ self.P
+
+    def mahalanobis_sq(self, east_m: float, north_m: float) -> float:
+        """Squared distance of a report from the predicted position, in units of uncertainty.
+
+        A report that truly belongs to this track scores about 2 on average (chi-square, 2 DOF).
+        """
+        H = MEASUREMENT_MATRIX
+        innovation = np.array([east_m, north_m]) - H @ self.x
+        S = H @ self.P @ H.T + self.R
+        return float(innovation @ np.linalg.solve(S, innovation))
