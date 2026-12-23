@@ -152,7 +152,7 @@ Her aşama **ölçülebilir** bir kriterle biter. Kriter sağlanmadan sonraki a�
 ### Aşama 2 — Harita
 - [x] FastAPI + WebSocket ile anlık durum yayını
 - [x] Leaflet haritada uçaklar, yön ve iz kuyruğu
-- [ ] Canlı ve replay modu arasında geçiş
+- [x] Canlı ve replay modu arasında geçiş
 - **Kriter:** Replay verisiyle harita akıcı güncelleniyor; README'ye GIF eklendi.
 
 ### Aşama 3 — İz takibi (projenin kalbi)

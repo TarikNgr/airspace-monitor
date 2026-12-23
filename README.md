@@ -9,14 +9,19 @@ anormal davranışları tespit eder.
 Amaç, savunma sistemlerinde kullanılan takip ve izleme tekniklerini sıfırdan uygulamak ve her sonucu
 **ölçerek** göstermek.
 
+![Kaydedilmiş 1 saatlik oturumun 30 kat hızlı tekrar oynatılması: Marmara ve İç Anadolu üzerinde uçaklar, yönleri ve son 3 dakikalık izleri](docs/img/map-replay.gif)
+
+*1 saatlik gerçek kaydın 30 kat hızlı oynatılması. Her ok bir uçak, ok yönü uçuş yönü, arkasındaki çizgi
+son ~3 dakikalık izi.*
+
 ## Durum
 
 | Aşama | Konu | Durum |
 |---|---|---|
 | 0 | Kurulum: paket yapısı, lint, test, CI | ✅ Bitti |
 | 1 | Veri toplama, kayıt ve tekrar oynatma (replay) | ✅ Bitti |
-| 2 | Canlı harita (FastAPI + WebSocket + Leaflet) | ⏳ Sırada |
-| 3 | İz takibi: koordinat dönüşümü, Kalman filtresi, veri ilişkilendirme | |
+| 2 | Canlı harita (FastAPI + WebSocket + Leaflet) | ✅ Bitti |
+| 3 | İz takibi: koordinat dönüşümü, Kalman filtresi, veri ilişkilendirme | ⏳ Sırada |
 | 4 | Anormallik tespiti: kurallar ve Isolation Forest | |
 | 5 | Docker ile tek komutla çalıştırma, sonuçların yayını | |
 
@@ -53,10 +58,13 @@ flowchart LR
     C --> D[split_valid<br/>doğrulama]
     C --> E[(Parquet<br/>parça dosyaları)]
     E --> F[replay]
-    F --> G[harita / takip<br/>Aşama 2-3]
+    B -->|canlı mod| H[Broadcaster]
+    F --> W[FastAPI sunucusu<br/>WebSocket /ws]
+    H --> W
+    W --> M[Leaflet harita<br/>tarayıcı sekmeleri]
 ```
 
-Kod `src/airspace_monitor/ingest/` altında:
+Veri toplama kodu `src/airspace_monitor/ingest/` altında:
 
 | Modül | Ne yapar |
 |---|---|
@@ -67,6 +75,15 @@ Kod `src/airspace_monitor/ingest/` altında:
 | `storage.py` | Anlık görüntüleri Parquet parça dosyaları olarak yazar ve okur |
 | `record.py` | Kayıt programı |
 | `replay.py` | Kaydı gerçek zamanlı ya da hızlandırılmış oynatır |
+
+Harita kodu `src/airspace_monitor/api/` ve `web/` altında:
+
+| Modül | Ne yapar |
+|---|---|
+| `messages.py` | Bir anlık görüntüyü haritanın beklediği JSON mesajına çevirir |
+| `server.py` | Sayfayı sunar, WebSocket üzerinden kaydı oynatır ya da canlı veriyi yayınlar |
+| `broadcast.py` | Canlı modda tek bir OpenSky sorgusunun sonucunu açık olan bütün sekmelere gönderir |
+| `web/index.html` | Leaflet haritası: yönüne göre dönen uçak okları, iz, bilgi kutusu, durum çubuğu |
 
 ## Kurulum
 
@@ -97,6 +114,12 @@ python -m airspace_monitor.ingest.record --minutes 60
 # Kaydı oynat: --speed 1 gerçek zamanlı, 60 = 60 kat hızlı, 0 = beklemeden
 python -m airspace_monitor.ingest.replay data/sessions/<kayıt-klasörü> --speed 60
 
+# Haritada tekrar oynat, sonra tarayıcıda http://127.0.0.1:8000 adresini aç
+python -m airspace_monitor.api.server data/sessions/<kayıt-klasörü> --speed 10
+
+# Haritada canlı izle (5 dakika ≈ 90 kredi). Canlı veri aynı anda diske de kaydedilir.
+python -m airspace_monitor.api.server --live --minutes 5
+
 # Testler ve kod kalitesi
 pytest
 ruff check .
@@ -114,6 +137,11 @@ ruff check .
   Örneğin 30 dakikalık token süresi milisaniyede test edilir.
 - **Birimler değişken adında.** `altitude_m`, `velocity_mps`, `latitude_deg`. OpenSky irtifayı metre olarak
   veriyor, havacılıkta ise genelde feet kullanılıyor. Birim adda yazınca karışıklık olmuyor.
+- **Canlı modda sorguyu sunucu atar, tarayıcı değil.** Sunucudaki tek bir arka plan görevi OpenSky'ı 10 sn'de
+  bir sorgular ve sonucu açık olan bütün sekmelere gönderir. Ölçtüm: 3 sekme açıkken 5 dakikada yine 30 sorgu
+  ve 90 kredi harcandı. Her sekme kendi sorgusunu atsaydı kredi sekme sayısıyla katlanırdı.
+- **Canlı ve replay aynı mesaj biçimini kullanır.** Harita verinin nereden geldiğini bilmez. Aşama 3'teki
+  takip algoritması da tek bir noktaya eklenecek.
 
 ## Dokümanlar
 
