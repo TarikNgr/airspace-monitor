@@ -1,0 +1,14 @@
+# docker compose up   -> open http://127.0.0.1:8000: the map replays the synthetic demo.
+#
+# Docker is for the demo only: it needs no OpenSky account and holds no credentials.
+# Live mode spends OpenSky credits and needs credentials.json, so it runs from Python
+# (see README). A credentials mount here was tried and dropped: when the file is missing,
+# Docker Desktop creates an empty folder named credentials.json in its place.
+
+services:
+  map:
+    build: .
+    image: airspace-monitor
+    # 127.0.0.1 on the host side: only this computer can open the map, not the whole Wi-Fi.
+    ports:
+      - "127.0.0.1:8000:8000"

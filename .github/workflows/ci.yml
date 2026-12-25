@@ -33,3 +33,26 @@ jobs:
 
       - name: Test
         run: pytest
+
+  # The README promises "docker compose up" works: check it on every push.
+  docker-demo:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # --wait returns only when the HEALTHCHECK passes, and fails if it never does.
+      - name: Build and start the demo
+        run: docker compose up --detach --build --wait
+
+      - name: Check the map answers
+        run: curl --fail --silent --show-error http://127.0.0.1:8000/health
+
+      - name: Show the server log
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop
+        if: always()
+        run: docker compose down

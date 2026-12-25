@@ -1,0 +1,23 @@
+# Everything listed here stays out of the build context, so it can never reach the image.
+
+# --- Secrets (never in an image: anyone who pulls it could read them) ---
+credentials.json
+.env
+
+# --- Recordings: OpenSky data may not be shared (terms 3 iii); only the synthetic demo goes in ---
+data/*
+!data/sample/
+
+# --- Not needed to run the map ---
+.git/
+.github/
+.venv/
+docs/
+notebooks/
+tests/
+**/__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
