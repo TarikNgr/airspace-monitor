@@ -170,6 +170,9 @@ def main() -> None:
     parser.add_argument("--minutes", type=float, default=DEFAULT_LIVE_MINUTES, help="live only")
     parser.add_argument("--credentials", type=Path, default=Path("credentials.json"))
     parser.add_argument("--port", type=int, default=8000)
+    # 127.0.0.1 keeps the server private to this computer. Inside a container it must be
+    # 0.0.0.0, or Docker cannot forward the published port to it.
+    parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 inside a container")
     args = parser.parse_args()
     if args.live == (args.session_dir is not None):
         parser.error("give either a session_dir to replay or --live, not both")
@@ -179,21 +182,21 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request is too noisy
     if not args.live:
-        serve(create_app(read_session(args.session_dir), args.speed), args.port)
+        serve(create_app(read_session(args.session_dir), args.speed), args.host, args.port)
         return
     session_dir = SESSIONS_DIR / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     logger.info("Live for %.0f min, recording to %s", args.minutes, session_dir)
     with httpx.Client(timeout=REQUEST_TIMEOUT_S) as http:
         client = OpenSkyClient(TokenProvider(load_credentials(args.credentials), http), http)
         live = LiveConfig(client, session_dir, duration_s=args.minutes * 60)
-        serve(create_app(live=live), args.port)
+        serve(create_app(live=live), args.host, args.port)
 
 
-def serve(app: FastAPI, port: int) -> None:
+def serve(app: FastAPI, host: str, port: int) -> None:
     """Run the web server until Ctrl+C."""
+    # The browser always opens 127.0.0.1: Docker forwards it to the container's 0.0.0.0.
     logger.info("Open http://127.0.0.1:%d in a browser", port)
-    # 127.0.0.1: reachable only from this computer, not from the rest of the network.
-    uvicorn.run(app, host="127.0.0.1", port=port)
+    uvicorn.run(app, host=host, port=port)
 
 
 if __name__ == "__main__":
