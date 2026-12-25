@@ -8,72 +8,219 @@
         integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"
         crossorigin="">
   <style>
-    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
-    #map { position: absolute; inset: 0; }
-    #status {
-      position: absolute; top: 10px; right: 10px; z-index: 1000;
-      background: rgba(255, 255, 255, 0.92); padding: 8px 12px; border-radius: 6px;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); font-size: 14px;
+    :root {
+      /* Ink and surfaces of the panel. */
+      --surface: #ffffff;
+      --ink: #191919;
+      --ink-secondary: #666666;
+      --hairline: #e7e7e7;
+      /* Altitude, one blue hue light -> dark: checked to stay visible on the gray map. */
+      --alt-1: #519ced;
+      --alt-2: #2370cd;
+      --alt-3: #1757ac;
+      --alt-4: #0e3d7e;
+      --ground: #888888;
+      /* Alarm colors are status colors: always shown with a text label, never alone. */
+      --alarm-high: #dc3c3d;
+      --alarm-low: #f18a59;
+      --panel-width: 320px;
     }
-    .aircraft-icon svg { width: 20px; height: 20px; }
+    html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    #map { position: absolute; inset: 0; }
+    /* The map is background: gray tiles let the colored aircraft carry the meaning. */
+    .leaflet-tile-pane { filter: grayscale(1) contrast(0.85) brightness(1.05); }
+
+    #panel {
+      position: absolute; top: 12px; left: 12px; bottom: 12px; z-index: 1000;
+      width: var(--panel-width); display: flex; flex-direction: column;
+      background: var(--surface); color: var(--ink); border-radius: 10px;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18); overflow: hidden; font-size: 14px;
+    }
+    #panel header { padding: 14px 16px 10px; border-bottom: 1px solid var(--hairline); }
+    #panel h1 { margin: 0; font-size: 18px; font-weight: 650; }
+    .subtitle { color: var(--ink-secondary); font-size: 12.5px; margin-top: 2px; }
+    #status-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; }
+    .badge {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.04em; padding: 2px 7px;
+      border-radius: 4px; background: #efefef; color: var(--ink);
+    }
+    .badge.live { background: var(--alarm-high); color: #ffffff; }
+    #clock { font-variant-numeric: tabular-nums; }
+    #source { color: var(--ink-secondary); font-size: 12px; margin-top: 6px; }
+
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--hairline); }
+    .stat { padding: 10px 16px; }
+    .stat + .stat { border-left: 1px solid var(--hairline); }
+    .stat-value { font-size: 20px; font-weight: 650; }
+    .stat-label { color: var(--ink-secondary); font-size: 12px; }
+
+    section { padding: 12px 16px; border-bottom: 1px solid var(--hairline); }
+    section h2 {
+      margin: 0 0 8px; font-size: 12px; font-weight: 650; color: var(--ink-secondary);
+      text-transform: uppercase; letter-spacing: 0.05em;
+    }
+    .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; font-size: 13px; }
+    .legend-item { display: flex; align-items: center; gap: 7px; }
+    .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+    .ring { width: 10px; height: 10px; border-radius: 50%; border: 2px solid; flex: none; }
+
+    #alarms-section { flex: 1; min-height: 0; display: flex; flex-direction: column; border-bottom: none; }
+    #alarm-count {
+      display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px;
+      background: #efefef; color: var(--ink); text-align: center; font-size: 11px;
+    }
+    #alarm-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+    #alarm-list li {
+      display: grid; grid-template-columns: 12px 1fr auto; gap: 2px 8px; padding: 8px 6px;
+      border-radius: 6px; cursor: pointer;
+    }
+    #alarm-list li:hover, #alarm-list li:focus { background: #f3f3f3; outline: none; }
+    .alarm-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 4px; }
+    .alarm-title { font-weight: 600; }
+    .alarm-time { color: var(--ink-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .alarm-detail { grid-column: 2 / 4; color: var(--ink-secondary); font-size: 12.5px; }
+    .empty { color: var(--ink-secondary); font-size: 13px; }
+
+    .aircraft-icon svg { width: 20px; height: 20px; display: block; }
+    .aircraft-icon .alarm-ring {
+      position: absolute; inset: -6px; border-radius: 50%; border: 2.5px solid;
+      animation: pulse 1.6s ease-out infinite;
+    }
+    @keyframes pulse { from { opacity: 1; transform: scale(0.8); } to { opacity: 0.25; transform: scale(1.25); } }
+    @media (prefers-reduced-motion: reduce) { .aircraft-icon .alarm-ring { animation: none; } }
+
+    /* Phones: the panel becomes a sheet at the bottom. */
+    @media (max-width: 700px) {
+      #panel { top: auto; right: 8px; left: 8px; bottom: 8px; width: auto; max-height: 45vh; }
+    }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  <div id="status">Bağlanıyor…</div>
+
+  <aside id="panel">
+    <header>
+      <h1>airspace-monitor</h1>
+      <div class="subtitle">Türkiye hava sahası · ADS-B · kural tabanlı anormallik tespiti</div>
+      <div id="status-row">
+        <span id="mode" class="badge">…</span>
+        <span id="clock">Bağlanıyor…</span>
+      </div>
+      <div id="source"></div>
+    </header>
+
+    <div class="stats">
+      <div class="stat"><div class="stat-value" id="n-airborne">–</div><div class="stat-label">havada</div></div>
+      <div class="stat"><div class="stat-value" id="n-ground">–</div><div class="stat-label">yerde</div></div>
+      <div class="stat"><div class="stat-value" id="n-alarms">0</div><div class="stat-label">alarm</div></div>
+    </div>
+
+    <section>
+      <h2>İrtifa</h2>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <section id="alarms-section">
+      <h2>Alarmlar <span id="alarm-count">0</span></h2>
+      <ul id="alarm-list"></ul>
+      <div class="empty" id="no-alarms">Henüz alarm yok.</div>
+    </section>
+  </aside>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"
           crossorigin=""></script>
   <script>
-    // ===== Map drawing =====================================================================
+    // ===== Settings ========================================================================
 
-    const TURKEY_CENTER = [39.0, 35.0];
-    const TURKEY_ZOOM = 6;
+    // The recording box (TURKEY_BBOX in ingest/opensky.py): south-west, north-east corners.
+    const TURKEY_BOUNDS = [[36.0, 26.0], [42.0, 45.0]];
     // Last 20 positions per aircraft: at ~10 s between snapshots, about 3 minutes of path.
     const TRAIL_LENGTH = 20;
     const M_TO_FT = 3.28084;
     const MPS_TO_KT = 1.94384;
-    const AIRBORNE_COLOR = "#1f6feb";
-    const GROUND_COLOR = "#888888";
+    const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-    const map = L.map("map").setView(TURKEY_CENTER, TURKEY_ZOOM);
+    // Altitude bands: below 3 km is the airport area, above 9 km is airliner cruise.
+    const ALTITUDE_BANDS = [
+      { upToM: 3000, label: "< 3 km", color: css("--alt-1") },
+      { upToM: 6000, label: "3–6 km", color: css("--alt-2") },
+      { upToM: 9000, label: "6–9 km", color: css("--alt-3") },
+      { upToM: Infinity, label: "≥ 9 km", color: css("--alt-4") },
+    ];
+    const GROUND_COLOR = css("--ground");
+    const ALARM_COLOR = { high: css("--alarm-high"), low: css("--alarm-low") };
+    // The rule names from anomaly/rules.py, as an operator would read them.
+    const ALARM_TITLE = {
+      general_emergency: "Acil durum (7700)",
+      radio_failure: "Telsiz arızası (7600)",
+      hijack: "Kaçırma (7500)",
+      altitude_loss: "Ani irtifa kaybı",
+      signal_loss: "Sinyal kaybı",
+      circling: "Tur atma",
+    };
+
+    // ===== Map ============================================================================
+
+    const map = L.map("map", { zoomControl: false });
+    // Fit the box into the part of the screen the panel does not cover (none on phones).
+    const panelWidthPx = window.innerWidth > 700 ? document.getElementById("panel").offsetWidth + 24 : 0;
+    map.fitBounds(TURKEY_BOUNDS, { paddingTopLeft: [panelWidthPx, 0] });
+    L.control.zoom({ position: "topright" }).addTo(map);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 18,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' +
-        ' | data: <a href="https://opensky-network.org">OpenSky Network</a>',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
 
-    // icao24 -> { marker, trail, positions }
+    // icao24 -> { marker, trail, positions, last }   (aircraft in the latest snapshot)
     const aircraftById = new Map();
+    // icao24 -> last aircraft record seen: a silent aircraft is gone from the map, but its
+    // alarm must still point at where it was last seen.
+    const lastSeen = new Map();
+    // icao24 -> the most serious alarm priority it has had ("high" beats "low").
+    const alarmPriority = new Map();
+    // Markers left where a silent aircraft was last seen.
+    const ghostById = new Map();
 
     // Text from the data (e.g. a callsign) must never be read as HTML.
     function escapeHtml(text) {
       return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     }
 
-    function planeIcon(headingDeg, onGround) {
-      const color = onGround ? GROUND_COLOR : AIRBORNE_COLOR;
-      const angleDeg = headingDeg ?? 0;
+    function altitudeColor(a) {
+      if (a.on_ground) return GROUND_COLOR;
+      if (a.altitude_m == null) return ALTITUDE_BANDS[0].color;
+      return ALTITUDE_BANDS.find((band) => a.altitude_m < band.upToM).color;
+    }
+
+    function planeIcon(a) {
+      const priority = alarmPriority.get(a.icao24);
+      const ring = priority
+        ? `<div class="alarm-ring" style="border-color: ${ALARM_COLOR[priority]}"></div>` : "";
       return L.divIcon({
         className: "aircraft-icon",
         iconSize: [20, 20],
         iconAnchor: [10, 10],
         html:
-          `<svg viewBox="0 0 20 20" style="transform: rotate(${angleDeg}deg)">` +
-          `<path d="M10 1 L17 18 L10 14 L3 18 Z" fill="${color}" stroke="white" stroke-width="1"/>` +
+          ring +
+          `<svg viewBox="0 0 20 20" style="transform: rotate(${a.heading_deg ?? 0}deg)">` +
+          `<path d="M10 1 L17 18 L10 14 L3 18 Z" fill="${altitudeColor(a)}" stroke="white" stroke-width="1"/>` +
           `</svg>`,
       });
     }
 
+    function nameOf(icao24) {
+      const a = lastSeen.get(icao24);
+      return escapeHtml(a?.callsign ?? icao24);
+    }
+
     function describe(a) {
-      const name = escapeHtml(a.callsign ?? a.icao24);
       const altitude = a.altitude_m == null ? "?"
         : `${Math.round(a.altitude_m)} m (${Math.round(a.altitude_m * M_TO_FT)} ft)`;
       const speed = a.velocity_mps == null ? "?"
         : `${Math.round(a.velocity_mps)} m/s (${Math.round(a.velocity_mps * MPS_TO_KT)} kt)`;
-      return `<b>${name}</b><br>İrtifa: ${altitude}<br>Hız: ${speed}`;
+      const alarm = alarmPriority.has(a.icao24) ? "<br><b>Alarm var</b> (listeye bakın)" : "";
+      return `<b>${nameOf(a.icao24)}</b><br>İrtifa: ${altitude}<br>Hız: ${speed}${alarm}`;
     }
 
     // Draw one snapshot: move known aircraft, add new ones, remove the ones that are gone.
@@ -81,63 +228,145 @@
       const seen = new Set();
       for (const a of aircraftList) {
         seen.add(a.icao24);
+        lastSeen.set(a.icao24, a);
+        ghostById.get(a.icao24)?.remove();  // it is reporting again
+        ghostById.delete(a.icao24);
         const position = [a.lat_deg, a.lon_deg];
         let entry = aircraftById.get(a.icao24);
         if (!entry) {
           const marker = L.marker(position).addTo(map).bindTooltip("");
-          const trail = L.polyline([], { color: AIRBORNE_COLOR, weight: 1.5, opacity: 0.6 }).addTo(map);
+          const trail = L.polyline([], { weight: 2, opacity: 0.55 }).addTo(map);
           entry = { marker, trail, positions: [] };
           aircraftById.set(a.icao24, entry);
         }
         entry.positions.push(position);
         if (entry.positions.length > TRAIL_LENGTH) entry.positions.shift();
         entry.marker.setLatLng(position);
-        entry.marker.setIcon(planeIcon(a.heading_deg, a.on_ground));
+        entry.marker.setIcon(planeIcon(a));
         entry.marker.setTooltipContent(describe(a));
         entry.trail.setLatLngs(entry.positions);
+        entry.trail.setStyle({ color: altitudeColor(a) });
       }
       for (const [id, entry] of aircraftById) {
         if (!seen.has(id)) {
           entry.marker.remove();
           entry.trail.remove();
           aircraftById.delete(id);
+          // An aircraft with an alarm that goes silent stays visible where it was last seen.
+          if (alarmPriority.has(id)) addGhost(id);
         }
       }
     }
 
-    function setStatus(text) {
-      document.getElementById("status").textContent = text;
+    function addGhost(icao24) {
+      const a = lastSeen.get(icao24);
+      if (!a || ghostById.has(icao24)) return;
+      const ghost = L.circleMarker([a.lat_deg, a.lon_deg], {
+        radius: 10, color: ALARM_COLOR[alarmPriority.get(icao24)], weight: 2,
+        dashArray: "4 3", fill: false,
+      }).addTo(map).bindTooltip(`<b>${nameOf(icao24)}</b><br>Son görülen konum`);
+      ghostById.set(icao24, ghost);
     }
 
-    // "CANLI" or "REPLAY", set by the server's hello message.
-    let modeLabel = "";
+    // ===== Panel ==========================================================================
 
-    function showSnapshot(message) {
-      updateAircraft(message.aircraft);
-      const clockUtc = new Date(message.time_s * 1000).toISOString().slice(11, 19);
-      setStatus(`${modeLabel} · ${clockUtc} UTC · ${message.aircraft.length} uçak`);
+    function clockText(timeS) {
+      return new Date(timeS * 1000).toISOString().slice(11, 19) + " UTC";
     }
+
+    function buildLegend() {
+      const items = ALTITUDE_BANDS.map((band) =>
+        `<div class="legend-item"><span class="swatch" style="background:${band.color}"></span>${band.label}</div>`);
+      items.push(`<div class="legend-item"><span class="swatch" style="background:${GROUND_COLOR}"></span>Yerde</div>`);
+      items.push(`<div class="legend-item"><span class="ring" style="border-color:${ALARM_COLOR.high}"></span>Alarm</div>`);
+      items.push(`<div class="legend-item" style="grid-column: 1 / 3"><span class="ring" style="border-color:${ALARM_COLOR.low}"></span>Düşük öncelikli alarm (kapsama boşluğu)</div>`);
+      document.getElementById("legend").innerHTML = items.join("");
+    }
+
+    let alarmTotal = 0;
+
+    function showAlarm(message) {
+      const previous = alarmPriority.get(message.icao24);
+      if (previous !== "high") alarmPriority.set(message.icao24, message.priority);
+      alarmTotal += 1;
+      document.getElementById("alarm-count").textContent = alarmTotal;
+      document.getElementById("n-alarms").textContent = alarmTotal;
+      document.getElementById("no-alarms").hidden = true;
+
+      const item = document.createElement("li");
+      item.tabIndex = 0;
+      const title = ALARM_TITLE[message.kind] ?? escapeHtml(message.kind);
+      const lowNote = message.priority === "low" ? " · düşük öncelik" : "";
+      item.innerHTML =
+        `<span class="alarm-dot" style="background:${ALARM_COLOR[message.priority]}"></span>` +
+        `<span class="alarm-title">${title} · ${nameOf(message.icao24)}</span>` +
+        `<span class="alarm-time">${clockText(message.time_s).slice(0, 8)}</span>` +
+        `<span class="alarm-detail">${escapeHtml(message.detail)}${lowNote}</span>`;
+      item.onclick = item.onkeydown = (event) => {
+        if (event.type === "keydown" && event.key !== "Enter") return;
+        focusAircraft(message.icao24);
+      };
+      // Newest on top: the operator reads the latest first.
+      document.getElementById("alarm-list").prepend(item);
+
+      // Redraw the marker at once with its ring, or mark where a silent aircraft was.
+      const entry = aircraftById.get(message.icao24);
+      if (entry) entry.marker.setIcon(planeIcon(lastSeen.get(message.icao24)));
+      else addGhost(message.icao24);
+    }
+
+    function focusAircraft(icao24) {
+      const a = lastSeen.get(icao24);
+      if (!a) return;
+      map.flyTo([a.lat_deg, a.lon_deg], 9, { duration: 0.8 });
+      const target = aircraftById.get(icao24)?.marker ?? ghostById.get(icao24);
+      target?.openTooltip();
+    }
+
+    // Synthetic demo aircraft are named sim001...: a real icao24 is six hex digits.
+    function showSource(aircraftList) {
+      if (aircraftList.length === 0) return;
+      const synthetic = aircraftList.every((a) => a.icao24.startsWith("sim"));
+      document.getElementById("source").innerHTML = synthetic
+        ? "Veri: sentetik demo (gerçek uçak değil)"
+        : 'Veri: <a href="https://opensky-network.org">The OpenSky Network</a>';
+    }
+
     // ===== Data connection =================================================================
-    let replayEnded = false;
+
+    let modeLabel = "";
+    let streamEnded = false;
+    let sourceShown = false;
+    buildLegend();
     const socket = new WebSocket(`ws://${location.host}/ws`);
 
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data);
       if (message.type === "hello") {
         modeLabel = message.mode === "live" ? "CANLI" : "REPLAY";
-        setStatus(`${modeLabel} · veri bekleniyor…`);
+        const badge = document.getElementById("mode");
+        badge.textContent = modeLabel;
+        badge.classList.toggle("live", message.mode === "live");
+        document.getElementById("clock").textContent = "veri bekleniyor…";
       } else if (message.type === "snapshot") {
-        showSnapshot(message);
+        updateAircraft(message.aircraft);
+        if (!sourceShown) { showSource(message.aircraft); sourceShown = true; }
+        const onGround = message.aircraft.filter((a) => a.on_ground).length;
+        document.getElementById("n-airborne").textContent = message.aircraft.length - onGround;
+        document.getElementById("n-ground").textContent = onGround;
+        document.getElementById("clock").textContent = clockText(message.time_s);
+      } else if (message.type === "alarm") {
+        showAlarm(message);
       } else if (message.type === "end") {
-        replayEnded = true;
-        setStatus(modeLabel === "CANLI"
+        streamEnded = true;
+        document.getElementById("clock").textContent = modeLabel === "CANLI"
           ? "Canlı oturum bitti (süre doldu ya da kredi bitti)."
-          : "Replay bitti. Yeniden izlemek için sayfayı yenileyin.");
+          : "Replay bitti. Yeniden izlemek için sayfayı yenileyin.";
       }
     };
 
     socket.onclose = () => {
-      if (!replayEnded) setStatus("Bağlantı kesildi. Sunucu çalışıyor mu?");
+      if (!streamEnded) document.getElementById("clock").textContent = "Bağlantı kesildi. Sunucu çalışıyor mu?";
     };
   </script>
 </body>
