@@ -1,4 +1,4 @@
-"""Precision, recall and false alarms per hour for the four anomaly rules.
+"""Precision, recall and false alarms per hour: the four rules and the Isolation Forest.
 
 The coverage map is learned from the first half of the recording. Everything is judged
 on the second half: the rules run on the real traffic, with known anomalies injected
@@ -14,12 +14,15 @@ Run: python notebooks/evaluate_rules.py [session_dir]
 import random
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from airspace_monitor.anomaly import detector
 from airspace_monitor.anomaly.coverage import learn_blind_cells
+from airspace_monitor.anomaly.features import window_features
 from airspace_monitor.anomaly.inject import (
     inject_circling,
     inject_dive,
@@ -50,6 +53,8 @@ DIVE_S = 120
 CRUISE_ALTITUDE_M = 7000.0
 LEVEL_RATE_MPS = 2.0
 
+# Alarm budgets swept for the Isolation Forest: share of training reports flagged.
+OUTLIER_SHARES = [0.001, 0.003, 0.01, 0.03]
 # Reports normally come every 10-20 s; a longer gap means the aircraft was out of view.
 MAX_REPORT_GAP_S = 30
 
@@ -95,8 +100,11 @@ def evaluate(
     injector: Injector,
     eligible: Callable[[pd.DataFrame], pd.Series],
     hours: float,
-    rng: random.Random,
+    injection: str,
 ) -> dict[str, object]:
+    # One random stream per kind of injection: the rule and the model see the same aircraft
+    # and the same start times for it.
+    rng = random.Random(f"{SEED}:{injection}")
     clean_alarms = len(alarms(histories, rule))
     starts = candidate_starts(histories, eligible)
     chosen = rng.sample(sorted(starts), min(MAX_INJECTIONS, len(starts)))
@@ -138,7 +146,6 @@ def main() -> None:
     )
 
     histories = {icao24: h for icao24, h in test.groupby("icao24")}
-    rng = random.Random(SEED)
 
     def airborne(h: pd.DataFrame) -> pd.Series:
         return ~h["on_ground"]
@@ -171,7 +178,9 @@ def main() -> None:
         ).fillna(False)
         # The silence's last contact is the report before the start: it must be in scope
         # too (not the first report of the test half, not a ground report before take-off).
-        return in_scope & in_scope.shift(1, fill_value=False)
+        # And the whole silence must fit before the recording ends, or no rule could see it.
+        fits = h["snapshot_time_s"] <= end_s - SILENCE_S
+        return in_scope & in_scope.shift(1, fill_value=False) & fits
 
     def until_the_end(h: pd.DataFrame) -> pd.Series:
         # The circle runs to the last report: only aircraft still seen when the recording
@@ -181,41 +190,53 @@ def main() -> None:
         known = h["velocity_mps"].notna() & h["true_track_deg"].notna()
         return (airborne(h) & room & known & seen_at_end).fillna(False)
 
-    rows = [
-        evaluate(
-            "emergency squawk",
-            histories,
-            emergency_squawk_events,
-            inject_squawk,
-            airborne,
-            hours,
-            rng,
-        ),
-        evaluate(
-            "altitude loss",
-            histories,
-            altitude_loss_events,
-            lambda h, t: inject_dive(h, t, DIVE_RATE_MPS, DIVE_S),
-            cruising,
-            hours,
-            rng,
-        ),
-        evaluate(
-            "signal loss",
-            histories,
-            lambda h: signal_loss_events(h, end_s, blind),
-            lambda h, t: inject_silence(h, t, SILENCE_S),
-            silence_scope,
-            hours,
-            rng,
-        ),
-        evaluate(
-            "circling", histories, circling_events, inject_circling, until_the_end, hours, rng
-        ),
+    dive = (lambda h, t: inject_dive(h, t, DIVE_RATE_MPS, DIVE_S), cruising)
+    silence = (lambda h, t: inject_silence(h, t, SILENCE_S), silence_scope)
+    circle = (inject_circling, until_the_end)
+
+    def run(name: str, rule: Rule, injection: str, how: tuple) -> dict[str, object]:
+        injector, eligible = how
+        return evaluate(name, histories, rule, injector, eligible, hours, injection)
+
+    rules = [
+        run("emergency squawk", emergency_squawk_events, "squawk", (inject_squawk, airborne)),
+        run("altitude loss", altitude_loss_events, "dive", dive),
+        run("signal loss", lambda h: signal_loss_events(h, end_s, blind), "silence", silence),
+        run("circling", circling_events, "circle", circle),
     ]
-    table = pd.DataFrame(rows).set_index("rule")
     print(f"Test half: {hours * 60:.0f} min, {len(histories)} aircraft, seed {SEED}")
-    print(table.to_string(float_format=lambda x: f"{x:.2f}"))
+    print("\nRules")
+    print(pd.DataFrame(rules).set_index("rule").to_string(float_format=lambda x: f"{x:.2f}"))
+
+    # The Isolation Forest, fit on the first half only, on the same injections. It does
+    # not know the kind of an anomaly, so each detection takes the kind it is scored
+    # against. Squawk is left out: the code itself is the answer (leakage).
+    train_features = pd.concat(
+        [window_features(h) for _, h in train.groupby("icao24")], ignore_index=True
+    )
+    models = []
+    for share in OUTLIER_SHARES:
+        detector.TRAINING_OUTLIER_SHARE = share
+        model = detector.fit_detector(train_features)
+        for name, injection, how, kind in [
+            ("dive", "dive", dive, "altitude_loss"),
+            ("silence", "silence", silence, "signal_loss"),
+            ("circling", "circle", circle, "circling"),
+        ]:
+
+            def as_kind(h: pd.DataFrame, model=model, kind=kind) -> list[AnomalyEvent]:
+                events = detector.outlier_events(model, window_features(h))
+                return [replace(e, kind=kind) for e in events]
+
+            row = run(name, as_kind, injection, how)
+            models.append({"outlier share": share, **row})
+    print("\nIsolation Forest (false alarms / h is the same detector for every row)")
+    table = pd.DataFrame(models).rename(columns={"rule": "injected anomaly"})
+    print(
+        table.set_index(["outlier share", "injected anomaly"]).to_string(
+            float_format=lambda x: f"{x:.2f}"
+        )
+    )
 
 
 if __name__ == "__main__":
