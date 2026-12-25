@@ -119,3 +119,4 @@ Bunlar bilinçli açık maddelerdir. Sebepleri aşağıda:
 ## İlgili kararlar
 
 - [ADR 0001: Koordinat sistemi](adr/0001-koordinat-sistemi.md)
+- [ADR 0002: Ani irtifa kaybı için iki bağımsız sinyal](adr/0002-iki-bagimsiz-sinyal.md)
