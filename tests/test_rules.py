@@ -266,3 +266,36 @@ def test_zigzag_turns_cancel_out() -> None:
 def test_the_turn_across_a_long_silence_is_not_counted() -> None:
     # Reports 60 s apart, 90 deg each: unknown what happened in between.
     assert circling_events(headings(turning(0, 90, 6), step_s=60)) == []
+
+
+def test_irregular_report_times_do_not_split_one_dive_into_two_alarms() -> None:
+    # Real OpenSky reports arrive 2-24 s apart. With these times the oldest report inside
+    # the 60 s window jumps forward, so the window loss dips under 1500 m for a report
+    # while the aircraft keeps diving at 30 m/s.
+    times_s = [10, 28, 43, 54, 74, 93, 106, 112, 117, 124, 141, 146, 166]
+    history = pd.DataFrame(
+        {
+            "icao24": ["4b1805"] * len(times_s),
+            "snapshot_time_s": times_s,
+            "baro_altitude_m": [10_000.0 - 30 * (t - 10) for t in times_s],
+            "vertical_rate_mps": [-30.0] * len(times_s),
+        }
+    )
+    assert len(altitude_loss_events(history)) == 1
+
+
+def racetrack_deg(time_s: int) -> float:
+    """Heading in a standard holding: 60 s straight, 60 s turning at 3 deg/s, twice a lap."""
+    phase_s = (time_s - 10) % 240
+    in_turns_s = min(max(phase_s - 60, 0), 60) + min(max(phase_s - 180, 0), 60)
+    laps = (time_s - 10) // 240
+    return (3 * in_turns_s + 360 * laps) % 360
+
+
+def test_a_report_gap_does_not_split_one_holding_into_two_alarms() -> None:
+    # A 40 s gap in a turn: its 120 deg are not counted, so the 5-minute window briefly
+    # holds less than a lap while the aircraft is still holding.
+    times_s = [t for t in range(10, 1210, 10) if not 200 < t < 240]
+    history = headings([racetrack_deg(t) for t in times_s])
+    history["snapshot_time_s"] = times_s
+    assert len(circling_events(history)) == 1

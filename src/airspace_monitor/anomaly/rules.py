@@ -82,7 +82,10 @@ def altitude_loss_events(history: pd.DataFrame) -> list[AnomalyEvent]:
             icao24 = known["icao24"].iloc[i]
             detail = f"lost {loss_m:.0f} m in {ALTITUDE_LOSS_WINDOW_S} s"
             events.append(AnomalyEvent(icao24, "altitude_loss", int(times_s[i]), detail))
-        in_descent = descending
+        # Hysteresis: once started, the episode lasts while the vertical rate still confirms
+        # the descent. Irregular report times make the 60 s window loss dip below the
+        # threshold for a single report, which must not end the dive and start a new one.
+        in_descent = descending or (in_descent and rates_mps[i] <= -MIN_CONFIRMING_DESCENT_MPS)
     return events
 
 
@@ -146,6 +149,9 @@ MIN_CIRCLING_TURN_DEG = 360.0
 # Reports 10 s apart in a 3 deg/s turn differ by 30 deg. After a longer silence the turn
 # between them is ambiguous (it may be more than 180 deg), so it is not counted.
 MAX_HEADING_GAP_S = 30
+# Hysteresis: a circle that has started ends only when the window holds less than half a
+# lap. A report gap (its turn is not counted) must not split one holding into two alarms.
+CIRCLING_EXIT_TURN_DEG = 180.0
 
 
 def heading_change_deg(from_deg: float, to_deg: float) -> float:
@@ -180,5 +186,5 @@ def circling_events(history: pd.DataFrame) -> list[AnomalyEvent]:
             events.append(
                 AnomalyEvent(known["icao24"].iloc[i], "circling", int(times_s[i]), detail)
             )
-        in_circle = circling
+        in_circle = circling or (in_circle and abs(turned_deg) >= CIRCLING_EXIT_TURN_DEG)
     return events
