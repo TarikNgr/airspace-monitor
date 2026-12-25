@@ -108,11 +108,11 @@ Modelin neden zayıf kaldığı ölçülerek açıklandı:
 | Sebep | Kanıt |
 |---|---|
 | **Normal trafik geniş.** 5 dakikada 3.6 km alçalmak inişlerde sıradan | Gerçek trafikte 5 dakikalık irtifa kaybının %99'u 3 581 m; 2 dakikalık 3.6 km'lik dalış bu dağılımın içinde |
-| **Veri hataları da "normal".** Model barometrik sıçramaları öğreniyor | Eğitimde 12 km'ye kadar "kayıp" var (ör. `4bab47`: inen bir uçağın irtifası 1 196 m ile 10 363 m arasında gidip geliyor). Kural bunları dikey hız şartıyla eliyor; modelin "ve" mantığı yok |
+| **Veri hataları da "normal".** Model barometrik sıçramaları öğreniyor | Eğitimde 12 km'ye kadar "kayıp" var (ör. uçak A: inen bir uçağın irtifası 1 196 m ile 10 363 m arasında gidip geliyor). Kural bunları dikey hız şartıyla eliyor; modelin "ve" mantığı yok |
 | **Kapsama boşlukları da "normal".** | Eğitimde 2 582 sn'ye kadar sessizlik var; 180 sn'lik bir sessizlik model için sıradan |
 | **Model eğitim aralığının dışına bakamıyor.** | Bölmeler eğitimdeki min-max arasından seçiliyor. 900° ve 2 000°'lik dönüş, eğitimdeki en büyük dönüşle **aynı skoru** alıyor (`test_the_model_does_not_extrapolate_beyond_the_training_range`). Kural "≥ 360°" eşiğini açıkça koyuyor |
 
-Modelin tek yanlış alarmı (bütçe 0.001, test yarısı) `4bcda5`: 5 dakikada 2.5 km alçalıp 178° dönen, inişe geçen
+Modelin tek yanlış alarmı (bütçe 0.001, test yarısı) uçak B: 5 dakikada 2.5 km alçalıp 178° dönen, inişe geçen
 bir uçak. Kurallar iki sinyale ayrı ayrı bakıp bunu normal buluyor. Model iki değerin birlikte yüksek olmasını
 tuhaf buluyor.
 
