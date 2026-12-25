@@ -5,7 +5,7 @@ from typing import Any
 import pandas as pd
 
 from airspace_monitor.anomaly.rules import MIN_SILENCE_S, AnomalyEvent
-from airspace_monitor.api.alarms import known_at_s
+from airspace_monitor.api.alarms import known_at_s, severity
 
 # Columns the map needs, and the shorter names the browser receives them under.
 MAP_FIELDS = {
@@ -42,4 +42,5 @@ def alarm_to_message(event: AnomalyEvent) -> dict[str, Any]:
         "time_s": known_at_s(event),
         "detail": detail,
         "priority": event.priority,
+        "severity": severity(event),
     }

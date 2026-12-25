@@ -33,3 +33,25 @@ def session_alarms(frame: pd.DataFrame) -> list[AnomalyEvent]:
         events += circling_events(history)
         events += signal_loss_events(history, end_time_s)
     return sorted(events, key=known_at_s)
+
+
+# Alarm levels as in cockpit alerting (FAA AC 25.1322): what the operator must do, how fast.
+WARNING = "warning"  # act now
+CAUTION = "caution"  # be aware: check it, action may follow
+ADVISORY = "advisory"  # for information, no action expected
+
+SEVERITY_BY_KIND = {
+    "hijack": WARNING,
+    "general_emergency": WARNING,
+    "altitude_loss": WARNING,
+    "radio_failure": CAUTION,
+    "signal_loss": CAUTION,
+    "circling": ADVISORY,
+}
+
+
+def severity(event: AnomalyEvent) -> str:
+    """How urgent an alarm is. A silence in a known coverage gap is only advisory."""
+    if event.kind == "signal_loss" and event.priority == "low":
+        return ADVISORY
+    return SEVERITY_BY_KIND[event.kind]
