@@ -3,9 +3,12 @@
 A history is the rows of one icao24 from a recording, sorted by snapshot_time_s.
 """
 
+import math
 from dataclasses import dataclass
 
 import pandas as pd
+
+from airspace_monitor.ingest.opensky import TURKEY_BBOX
 
 # Transponder codes a crew sets in an emergency (ICAO standard).
 EMERGENCY_SQUAWKS = {
@@ -76,4 +79,47 @@ def altitude_loss_events(history: pd.DataFrame) -> list[AnomalyEvent]:
             detail = f"lost {loss_m:.0f} m in {ALTITUDE_LOSS_WINDOW_S} s"
             events.append(AnomalyEvent(icao24, "altitude_loss", int(times_s[i]), detail))
         in_descent = descending
+    return events
+
+
+# Reports come every 10 s; a 2-minute silence is 12 missed reports in a row, not a dropout.
+MIN_SILENCE_S = 120
+# Radio horizon at 3000 m is about 4.12 * sqrt(3000) = 225 km, so a receiver should see it.
+# Below that, aircraft near airports drop under the horizon or land.
+MIN_SILENCE_ALTITUDE_M = 3000.0
+# At 250 m/s a 2-minute silence covers 30 km: closer to the box edge it may have left and
+# come back.
+MIN_EDGE_DISTANCE_KM = 50.0
+KM_PER_DEG_LAT = 111.0
+
+
+def edge_distance_km(latitude_deg: float, longitude_deg: float) -> float:
+    """Distance from a point to the nearest edge of the Turkey recording box."""
+    km_per_deg_lon = KM_PER_DEG_LAT * math.cos(math.radians(latitude_deg))
+    return min(
+        (latitude_deg - TURKEY_BBOX["lamin"]) * KM_PER_DEG_LAT,
+        (TURKEY_BBOX["lamax"] - latitude_deg) * KM_PER_DEG_LAT,
+        (longitude_deg - TURKEY_BBOX["lomin"]) * km_per_deg_lon,
+        (TURKEY_BBOX["lomax"] - longitude_deg) * km_per_deg_lon,
+    )
+
+
+def signal_loss_events(history: pd.DataFrame) -> list[AnomalyEvent]:
+    """One event for each long silence of an airborne aircraft that later reappeared."""
+    airborne = history[~history["on_ground"]]
+    events: list[AnomalyEvent] = []
+    rows = list(airborne.itertuples())
+    for i in range(1, len(rows)):
+        before, after = rows[i - 1], rows[i]
+        silence_s = after.snapshot_time_s - before.snapshot_time_s
+        if (
+            silence_s >= MIN_SILENCE_S
+            and pd.notna(before.baro_altitude_m)
+            and before.baro_altitude_m >= MIN_SILENCE_ALTITUDE_M
+            and edge_distance_km(before.latitude_deg, before.longitude_deg) >= MIN_EDGE_DISTANCE_KM
+        ):
+            detail = f"silent for {silence_s} s at {before.baro_altitude_m:.0f} m"
+            events.append(
+                AnomalyEvent(before.icao24, "signal_loss", int(before.snapshot_time_s), detail)
+            )
     return events

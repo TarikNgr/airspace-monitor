@@ -1,8 +1,14 @@
 """Tests for the rule-based anomaly detectors."""
 
 import pandas as pd
+import pytest
 
-from airspace_monitor.anomaly.rules import altitude_loss_events, emergency_squawk_events
+from airspace_monitor.anomaly.rules import (
+    altitude_loss_events,
+    edge_distance_km,
+    emergency_squawk_events,
+    signal_loss_events,
+)
 
 
 def history(squawks: list[str | None]) -> pd.DataFrame:
@@ -105,3 +111,55 @@ def test_reports_missing_altitude_or_rate_are_ignored() -> None:
     history.loc[2, "baro_altitude_m"] = None
     history.loc[7, "vertical_rate_mps"] = None
     assert len(altitude_loss_events(history)) == 1
+
+
+def contacts(
+    times_s: list[int], altitudes_m: list[float | None], latitude_deg: float = 39.0
+) -> pd.DataFrame:
+    """One airborne aircraft seen at the given times, in the middle of Turkey by default."""
+    return pd.DataFrame(
+        {
+            "icao24": ["4b1805"] * len(times_s),
+            "snapshot_time_s": times_s,
+            "on_ground": [False] * len(times_s),
+            "baro_altitude_m": pd.array(altitudes_m, dtype="Float64"),
+            "latitude_deg": [latitude_deg] * len(times_s),
+            "longitude_deg": [35.5] * len(times_s),
+        }
+    )
+
+
+def test_edge_distance_is_measured_to_the_nearest_edge() -> None:
+    # 0.5 deg north of the southern edge (36 N); every other edge is much further away.
+    assert edge_distance_km(36.5, 35.5) == pytest.approx(55.5)
+
+
+def test_a_short_dropout_raises_nothing() -> None:
+    assert signal_loss_events(contacts([10, 20, 110], [10_000, 10_000, 10_000])) == []
+
+
+def test_a_long_silence_at_cruise_altitude_is_one_event_at_the_last_contact() -> None:
+    events = signal_loss_events(contacts([10, 20, 320, 330], [10_000] * 4))
+    assert [(e.time_s, e.kind, e.detail) for e in events] == [
+        (20, "signal_loss", "silent for 300 s at 10000 m")
+    ]
+
+
+def test_a_silence_at_low_altitude_raises_nothing() -> None:
+    # Near an airport the aircraft drops under the receivers' horizon.
+    assert signal_loss_events(contacts([10, 310], [2_000, 2_000])) == []
+
+
+def test_a_silence_near_the_box_edge_raises_nothing() -> None:
+    # 41.8 N is 22 km from the northern edge: the aircraft may have left the box and come back.
+    assert signal_loss_events(contacts([10, 310], [10_000, 10_000], latitude_deg=41.8)) == []
+
+
+def test_a_silence_after_a_report_without_altitude_raises_nothing() -> None:
+    # Unknown altitude: we cannot say it was high enough to be seen, and it must not crash.
+    assert signal_loss_events(contacts([10, 310], [None, 10_000])) == []
+
+
+def test_a_report_without_altitude_still_proves_the_transponder_was_on() -> None:
+    # Gaps of 90 s each; dropping the middle report would invent a 180 s silence.
+    assert signal_loss_events(contacts([10, 100, 190], [10_000, None, 10_000])) == []
