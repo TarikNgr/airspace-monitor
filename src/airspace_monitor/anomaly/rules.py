@@ -6,6 +6,7 @@ A history is the rows of one icao24 from a recording, sorted by snapshot_time_s.
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 
 from airspace_monitor.anomaly.coverage import Cell, cell_of
@@ -159,19 +160,27 @@ def heading_change_deg(from_deg: float, to_deg: float) -> float:
     return (to_deg - from_deg + 180) % 360 - 180
 
 
+def cumulative_turn_deg(times_s: np.ndarray, headings_deg: np.ndarray) -> np.ndarray:
+    """Signed turn from the first report up to each report.
+
+    The turn inside any window is then a difference of two entries. The turn across a
+    gap longer than MAX_HEADING_GAP_S is unknown and counted as 0.
+    """
+    total_turn_deg = np.zeros(len(times_s))
+    for i in range(1, len(times_s)):
+        turn_deg = heading_change_deg(headings_deg[i - 1], headings_deg[i])
+        if times_s[i] - times_s[i - 1] > MAX_HEADING_GAP_S:
+            turn_deg = 0.0
+        total_turn_deg[i] = total_turn_deg[i - 1] + turn_deg
+    return total_turn_deg
+
+
 def circling_events(history: pd.DataFrame) -> list[AnomalyEvent]:
     """One event when the aircraft turns a full lap within CIRCLING_WINDOW_S."""
     known = history[~history["on_ground"]].dropna(subset=["true_track_deg"])
     times_s = known["snapshot_time_s"].to_numpy()
     headings_deg = known["true_track_deg"].to_numpy(dtype=float)
-    # total_turn_deg[i] is the signed turn from the first report up to report i, so the
-    # turn inside any window is a difference of two entries.
-    total_turn_deg = [0.0]
-    for i in range(1, len(times_s)):
-        turn_deg = heading_change_deg(headings_deg[i - 1], headings_deg[i])
-        if times_s[i] - times_s[i - 1] > MAX_HEADING_GAP_S:
-            turn_deg = 0.0
-        total_turn_deg.append(total_turn_deg[-1] + turn_deg)
+    total_turn_deg = cumulative_turn_deg(times_s, headings_deg)
     events: list[AnomalyEvent] = []
     window_start = 0
     in_circle = False
