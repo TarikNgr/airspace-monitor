@@ -165,9 +165,9 @@ Her aşama **ölçülebilir** bir kriterle biter. Kriter sağlanmadan sonraki a�
 - **Kriter:** Sentetik veride ham ölçüme göre konum RMSE'sinde ölçülmüş iyileşme; sonuç tablosu ve grafik `docs/`'ta.
 
 ### Aşama 4 — Anormallik tespiti
-- [ ] Kural tabanlı: acil squawk (7500/7600/7700), ani irtifa kaybı, uzun sinyal kaybı, tur atma/bekleme paterni
-- [ ] ML tabanlı: iz özelliklerinden Isolation Forest
-- [ ] Sentetik anormallik enjeksiyonu ile değerlendirme
+- [x] Kural tabanlı: acil squawk (7500/7600/7700), ani irtifa kaybı, uzun sinyal kaybı, tur atma/bekleme paterni
+- [x] ML tabanlı: iz özelliklerinden Isolation Forest
+- [x] Sentetik anormallik enjeksiyonu ile değerlendirme
 - **Kriter:** Kural ve ML yöntemleri için precision/recall tablosu; yanlış alarm örnekleri analiz edildi.
 
 ### Aşama 5 — Yayın
@@ -197,13 +197,14 @@ pytest -q
 
 > Bu bölümü her oturum sonunda güncelle (ben ya da sen, onayımla).
 
-- **Aktif aşama:** 4 — Anormallik tespiti (Aşama 3, 2026-12-23'te bitti)
-- **Son yapılan (2026-12-23):** Aşama 3 tamamlandı. `geo/enu.py` (tam WGS84 → ENU, ADR 0001), `sim/trajectory.py` (düz, dönüş, gürültü), `tracking/kalman.py` (CV Kalman numpy ile sıfırdan, Mahalanobis), `association.py` (9.21 kapı + açgözlü NN), `tracker.py` (aday → 3 ölçümde onay → 15/60 sn sessizlikte silme), `reports.py` (anlık görüntü → ENU, dead reckoning), `metrics.py` (RMSE). 108 test. Sonuçlar `docs/results-phase3.md`: sentetik düz uçuşta RMSE 69 → 39 m (%43, NFR-4 sağlandı), 3°/s dönüşte aynı ayarla 1 364 m; gerçek kayıtta uçak başına iz 2.94 → 1.67 (dead reckoning), saflık %99. Mülakat turu 21/50; zayıf konular: Q ve R'nin tanımı, 9.21'in kaynağı (ki-kare, 2 serbestlik derecesi, %99), 4 388 izin sebebi (konum yaşları farklı → dead reckoning; Aşama 1'deki çift kayıt hatasıyla karıştırıldı). Aşama 4'e başlamadan bu üç soru için ikinci tur.
+- **Aktif aşama:** 5 — Yayın (Aşama 4, 2026-12-25'te bitti)
+- **Son yapılan (2026-12-25):** Aşama 4 tamamlandı. `anomaly/` paketi: `rules.py` (acil squawk; ani irtifa kaybı: 60 sn'de ≥ 1500 m + dikey hız ≤ −15 m/s, histerezisli; sinyal kaybı: ≥ 120 sn, ≥ 3000 m, kenardan ≥ 50 km, kayıt sonuna kadar dönmeyen uçak dahil; tur: 5 dk'da ≥ 360°, histerezisli), `coverage.py` (0.5°'lik kör kareler, oradaki sessizlik `priority="low"`), `inject.py` (sessizlik, squawk, dalış, tur), `metrics.py` (uçak + tür + ±300 sn eşleşme, nan'lı precision/recall), `features.py` + `detector.py` (Isolation Forest, scikit-learn 1.9.1). 187 test. Sonuçlar `docs/results-phase4.md`: squawk, irtifa, tur NFR-5'i sağlıyor (recall ~1.00, gerçek trafikte 0 yanlış alarm/saat); sinyal kaybı sağlamıyor (recall 0.72-0.84, 52 yanlış alarm/saat, kaçırmaların hepsi kör karede). Eşit yanlış alarm yükünde Isolation Forest çok daha kötü (dalış 0.18-0.30, sessizlik 0.02-0.12). Mülakat turu 25/50 → ikinci tur 36/50; zayıf konular: eşik seçimini sayıyla anlatmak (30 m/s acil alçalma, %99'u 12.7 m/s'den yavaş), histerezisi düzeltme olarak söylemek. İkinci tur cevapları örnek cevaplardan kopyalanmıştı: Aşama 5'te bu üç konu notsuz, farklı kelimelerle tekrar sorulacak.
 - **Bilinen küçük eksik:** Canlı oturum süresi dolunca sunucu kapanmıyor, açık bekliyor (sayfa "Canlı oturum bitti" gösteriyor).
 - **Aşama 3'ten açık kalanlar:** GNN (Macar algoritması, açgözlü NN'in sınırını gösteren test var), IMM (dönüş), gerçek kayıtta kalan kopmaların sebeplere göre sayılması, takipçi çıktısının haritaya bağlanması.
 - **Aşama 1 özeti:** Aşama 1 tamamlandı. `ingest/` paketi: `auth.py` (token önbelleği), `opensky.py` (401 bir kez tekrar, 429 → `CreditsExhaustedError`, ağ/5xx → 1-2-4 sn backoff), `models.py` (`StateVector`), `validation.py`, `storage.py` (Parquet parça dosyaları, atomik yazma), `record.py`, `replay.py`. 53 test geçiyor. 1 saatlik kayıt: `data/sessions/20261222T181800Z` (360 sorgu, 341 tekil anlık görüntü, 356 uçak, 1.6 MB, 1077 kredi). Mülakat turu 26/50 → ikinci tur 40/50.
-- **Sıradaki adım:** Aşama 4 için `PLAN:`: önce kural tabanlı anormallikler (acil squawk 7500/7600/7700, ani irtifa kaybı, uzun sinyal kaybı, tur atma), değerlendirme için sentetik anormallik enjeksiyonu. Önce Aşama 3 `MÜLAKAT:` turu.
+- **Aşama 4'ten açık kalanlar:** sinyal kaybı için oran tabanlı kapsama haritası (daha fazla kayıt gerekiyor, ~1100 kredi/saat), canlı modda kuralların çalıştırılması ve olayların haritada gösterilmesi, Isolation Forest'ın enjekte edilmemiş türde anormalliklerde denenmesi.
+- **Sıradaki adım:** Aşama 5 için `PLAN:`: Dockerfile + docker-compose (Claude, `SERBEST:`), README'nin "5 dakikada çalıştır" kontrolü, ADR'lerin tamamlanması (ör. iki bağımsız sinyal kuralı, kapsama haritası ve öncelik kararı için ADR), AI_WORKFLOW'un derlenmesi, LinkedIn yazısı.
 - **Açık sorular:**
   - OpenSky'ın `time` alanı sorgu zamanımızla aynı değil (aralar 1-24 sn) ve bazen aynı anlık görüntüyü iki kez döndürüyor (kayıt programı artık atlıyor). Her uçağın konum yaşı farklı: Aşama 3'te dead reckoning ile çözüldü (`tracking/reports.py`).
   - Ölçümlerin %19.6'sının konumu 15 sn'den eski (`stale_position`, 1 saatlik kaydın ortalaması). 15 sn sınırı Aşama 3'te yeniden değerlendirilecek.
-  - Bu kayıtta acil durum squawk'u (7500/7600/7700) yok. Aşama 4 değerlendirmesi sentetik enjeksiyona dayanacak.
+  - Bu kayıtta acil durum squawk'u (7500/7600/7700) yok. Aşama 4 değerlendirmesi sentetik enjeksiyona dayandı.

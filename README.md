@@ -22,8 +22,8 @@ son ~3 dakikalık izi.*
 | 1 | Veri toplama, kayıt ve tekrar oynatma (replay) | ✅ Bitti |
 | 2 | Canlı harita (FastAPI + WebSocket + Leaflet) | ✅ Bitti |
 | 3 | İz takibi: koordinat dönüşümü, Kalman filtresi, veri ilişkilendirme | ✅ Bitti |
-| 4 | Anormallik tespiti: kurallar ve Isolation Forest | ⏳ Sırada |
-| 5 | Docker ile tek komutla çalıştırma, sonuçların yayını | |
+| 4 | Anormallik tespiti: kurallar ve Isolation Forest | ✅ Bitti |
+| 5 | Docker ile tek komutla çalıştırma, sonuçların yayını | ⏳ Sırada |
 
 ## Aşama 1 sonuçları
 
@@ -65,6 +65,36 @@ komutları: [`docs/results-phase3.md`](docs/results-phase3.md).
 
 İki eğrinin aynı anda ham ölçümün altında kaldığı bir Q yok: tek bir sabit hız modeli hem düz uçuşu hem
 dönüşü iyi takip edemiyor. Bu, birden çok modeli birlikte çalıştıran IMM'in gerekçesi.
+
+## Aşama 4 sonuçları
+
+Kayıtta gerçek bir acil durum olmadığı için değerlendirme **sentetik enjeksiyonla** yapıldı: gerçek trafiğin
+içinde rastgele 50 uçağa bilinen bir anormallik eklenip kuralların onu bulup bulmadığı ölçüldü. Kapsama haritası
+ve Isolation Forest kaydın ilk yarısından öğreniliyor, ölçüm ikinci yarıda yapılıyor. Ayrıntılar, altı tekrarın
+aralıkları ve yanlış alarm analizi: [`docs/results-phase4.md`](docs/results-phase4.md).
+
+| Kural | Recall | Gerçek trafikte yanlış alarm / saat | Hedef (P ≥ 0.70, R ≥ 0.90) |
+|---|---|---|---|
+| Acil squawk (7500/7600/7700) | 1.00 | 0 | ✅ |
+| Ani irtifa kaybı (60 sn'de ≥ 1500 m, dikey hız onaylıyor) | 1.00 | 0 | ✅ |
+| Tur atma / bekleme paterni (5 dk'da ≥ 360°) | 1.00 | 0 | ✅ |
+| Uzun sinyal kaybı (≥ 2 dk, kapsama haritasıyla) | 0.84 | **52** | ❌ |
+
+**Bulgular:**
+
+- **Tek bir sinyale güvenen kural gerçek veride çöküyor.** İrtifa kuralının ilk sürümü 1 saatte 37 yanlış alarm
+  verdi; hepsi barometrik irtifadaki tek raporluk sıçramalardı (2 453 → 571 → 2 164 m). Uçağın bildirdiği dikey
+  hızın da onaylaması şartı eklenince 0'a indi.
+- **Birim testleri geçiyordu, gerçek zamanlama kuralı bozdu.** OpenSky raporları 2-24 sn arayla geliyor. Bu
+  yüzden tek bir dalış 2-3 alarm veriyordu, testler ise tam 10 sn aralıklı yapay veri kullanıyordu. Histerezisle
+  düzeltildi (katı şartla başla, gevşek şartla devam et): 35 yanlış alarm → 0.
+- **Sinyal kaybındaki yanlış alarmlar kapsama boşluğu.** OpenSky gönüllü alıcılarla çalışıyor ve Kuzey
+  Anadolu'da alıcı az. Kör bölgeler veriden öğreniliyor ve oradaki sessizlik silinmiyor, düşük öncelikle
+  kaydediliyor. Bedeli ölçüldü: kaçırılan sessizliklerin tamamı kör karelerde.
+- **Isolation Forest kurallardan açıkça kötü.** Eşit yanlış alarm yükünde (model 60/saat, kurallar 52/saat)
+  dalışların %18-30'unu, sessizliklerin %2-12'sini buluyor. Sebepleri ölçüldü: normal inişler ve veri hataları
+  geniş bir "normal" oluşturuyor, ve model eğitim aralığının dışına bakamıyor (900°'lik tur, eğitimdeki en
+  büyük 302°'lik dönüşle aynı skoru alıyor).
 
 ## Nasıl çalışıyor
 
@@ -114,6 +144,17 @@ Takip kodu `src/airspace_monitor/geo/`, `sim/` ve `tracking/` altında:
 | `tracking/reports.py` | OpenSky anlık görüntüsünü takipçi ölçümlerine çevirir, konum zamanını düzeltir |
 | `tracking/metrics.py` | Konum RMSE'si |
 
+Anormallik kodu `src/airspace_monitor/anomaly/` altında:
+
+| Modül | Ne yapar |
+|---|---|
+| `rules.py` | Dört kural: acil squawk, ani irtifa kaybı, sinyal kaybı, tur atma. Her olay için tek alarm |
+| `coverage.py` | Kaydedilmiş sessizliklerden kör bölge haritası (0.5°'lik kareler) |
+| `inject.py` | Gerçek bir uçuşa bilinen anormallik ekler: sessizlik, squawk, dalış, tur (yön ve konum birlikte) |
+| `metrics.py` | Tespitleri enjeksiyonlarla eşleştirir (uçak, tür, ±300 sn); precision ve recall |
+| `features.py` | Isolation Forest için 5 dakikalık pencerede irtifa kaybı, dönüş ve sessizlik |
+| `detector.py` | Isolation Forest (scikit-learn): yalnızca gerçek trafikle eğitilir, aykırı raporları olaylara toplar |
+
 ## Kurulum
 
 Gerekenler: Python 3.11+ ve ücretsiz bir [OpenSky hesabı](https://opensky-network.org/).
@@ -155,6 +196,9 @@ python notebooks/evaluate_cv_kalman.py
 # Takipçiyi gerçek bir kayıtta çalıştır ve puanla
 python notebooks/evaluate_tracker_on_recording.py data/sessions/<kayıt-klasörü>
 
+# Anormallik kurallarını ve Isolation Forest'ı enjeksiyonla ölç (yaklaşık 1.5 dakika)
+python notebooks/evaluate_rules.py data/sessions/<kayıt-klasörü>
+
 # Testler ve kod kalitesi
 pytest
 ruff check .
@@ -182,11 +226,21 @@ ruff check .
   değil. Gerekçe ve ölçüm: [ADR 0001](docs/adr/0001-koordinat-sistemi.md).
 - **Takipçi uçak kimliğini kullanmaz.** OpenSky `icao24` veriyor ama radar gibi kimliksiz sensörlerde de
   çalışabilmesi için takipçi yalnızca konuma bakıyor. Kimlik sadece takipçiyi puanlamak için kullanılıyor.
+- **Bir alarm için iki bağımsız sinyal.** İrtifa kuralı hem irtifanın düşmesini hem de dikey hızın bunu
+  onaylamasını istiyor. Tek bir sensörün hatası alarm üretemiyor.
+- **Eksik veri "değişti" değil, "bilmiyorum" demek.** Boş gelen bir squawk, irtifası boş bir rapor ya da uzun
+  bir boşluktaki yön değişikliği olay üretmiyor. Bu kural üç ayrı hatayı önledi, her biri bir testle korunuyor.
+- **Kör bölgede alarm susturulmaz, önceliği düşürülür.** Gerçek bir transponder kapatma kayıtta kalır, operatör
+  ekranı ise boş alarmla dolmaz.
+- **Dedektörler eşit yanlış alarm yükünde karşılaştırılır.** Precision enjeksiyon sayısına bağlı olduğu için
+  yanında gerçek trafikteki saat başına yanlış alarm da raporlanıyor.
 
 ## Dokümanlar
 
 - Gereksinimler ve ölçülebilir hedefler: [`docs/requirements.md`](docs/requirements.md)
 - Aşama 3 sonuçları: [`docs/results-phase3.md`](docs/results-phase3.md)
+- Aşama 4 sonuçları: [`docs/results-phase4.md`](docs/results-phase4.md)
+- Yapay zekâyı nasıl kullandığımın kaydı: [`docs/AI_WORKFLOW.md`](docs/AI_WORKFLOW.md)
 - Mimari karar kayıtları: [`docs/adr/`](docs/adr/)
 
 ## Veri kaynağı
