@@ -104,14 +104,19 @@ def edge_distance_km(latitude_deg: float, longitude_deg: float) -> float:
     )
 
 
-def signal_loss_events(history: pd.DataFrame) -> list[AnomalyEvent]:
-    """One event for each long silence of an airborne aircraft that later reappeared."""
+def signal_loss_events(history: pd.DataFrame, end_time_s: int) -> list[AnomalyEvent]:
+    """One event for each long silence of an airborne aircraft.
+
+    end_time_s is when the recording ends (or "now" in live mode): an aircraft that never
+    comes back is silent from its last contact until then.
+    """
     airborne = history[~history["on_ground"]]
     events: list[AnomalyEvent] = []
     rows = list(airborne.itertuples())
-    for i in range(1, len(rows)):
-        before, after = rows[i - 1], rows[i]
-        silence_s = after.snapshot_time_s - before.snapshot_time_s
+    for i, before in enumerate(rows):
+        # After the last contact there is no next report: the silence runs until end_time_s.
+        next_time_s = rows[i + 1].snapshot_time_s if i + 1 < len(rows) else end_time_s
+        silence_s = next_time_s - before.snapshot_time_s
         if (
             silence_s >= MIN_SILENCE_S
             and pd.notna(before.baro_altitude_m)

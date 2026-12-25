@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from airspace_monitor.anomaly.rules import (
+    AnomalyEvent,
     altitude_loss_events,
     edge_distance_km,
     emergency_squawk_events,
@@ -129,17 +130,24 @@ def contacts(
     )
 
 
+def silences(history: pd.DataFrame, end_time_s: int | None = None) -> list[AnomalyEvent]:
+    """Signal loss events; by default the recording ends at the last contact."""
+    if end_time_s is None:
+        end_time_s = int(history["snapshot_time_s"].max())
+    return signal_loss_events(history, end_time_s)
+
+
 def test_edge_distance_is_measured_to_the_nearest_edge() -> None:
     # 0.5 deg north of the southern edge (36 N); every other edge is much further away.
     assert edge_distance_km(36.5, 35.5) == pytest.approx(55.5)
 
 
 def test_a_short_dropout_raises_nothing() -> None:
-    assert signal_loss_events(contacts([10, 20, 110], [10_000, 10_000, 10_000])) == []
+    assert silences(contacts([10, 20, 110], [10_000, 10_000, 10_000])) == []
 
 
 def test_a_long_silence_at_cruise_altitude_is_one_event_at_the_last_contact() -> None:
-    events = signal_loss_events(contacts([10, 20, 320, 330], [10_000] * 4))
+    events = silences(contacts([10, 20, 320, 330], [10_000] * 4))
     assert [(e.time_s, e.kind, e.detail) for e in events] == [
         (20, "signal_loss", "silent for 300 s at 10000 m")
     ]
@@ -147,19 +155,30 @@ def test_a_long_silence_at_cruise_altitude_is_one_event_at_the_last_contact() ->
 
 def test_a_silence_at_low_altitude_raises_nothing() -> None:
     # Near an airport the aircraft drops under the receivers' horizon.
-    assert signal_loss_events(contacts([10, 310], [2_000, 2_000])) == []
+    assert silences(contacts([10, 310], [2_000, 2_000])) == []
 
 
 def test_a_silence_near_the_box_edge_raises_nothing() -> None:
     # 41.8 N is 22 km from the northern edge: the aircraft may have left the box and come back.
-    assert signal_loss_events(contacts([10, 310], [10_000, 10_000], latitude_deg=41.8)) == []
+    assert silences(contacts([10, 310], [10_000, 10_000], latitude_deg=41.8)) == []
 
 
 def test_a_silence_after_a_report_without_altitude_raises_nothing() -> None:
     # Unknown altitude: we cannot say it was high enough to be seen, and it must not crash.
-    assert signal_loss_events(contacts([10, 310], [None, 10_000])) == []
+    assert silences(contacts([10, 310], [None, 10_000])) == []
 
 
 def test_a_report_without_altitude_still_proves_the_transponder_was_on() -> None:
     # Gaps of 90 s each; dropping the middle report would invent a 180 s silence.
-    assert signal_loss_events(contacts([10, 100, 190], [10_000, None, 10_000])) == []
+    assert silences(contacts([10, 100, 190], [10_000, None, 10_000])) == []
+
+
+def test_an_aircraft_that_never_comes_back_is_silent_until_the_recording_ends() -> None:
+    # Real transponder switch-offs (e.g. MH370) never reappear: the end of the recording
+    # closes the silence.
+    events = silences(contacts([10, 20], [10_000, 10_000]), end_time_s=320)
+    assert [(e.time_s, e.detail) for e in events] == [(20, "silent for 300 s at 10000 m")]
+
+
+def test_a_recording_that_ends_soon_after_the_last_contact_raises_nothing() -> None:
+    assert silences(contacts([10, 20], [10_000, 10_000]), end_time_s=120) == []
