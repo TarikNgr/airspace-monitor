@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 
+from airspace_monitor.anomaly.coverage import cell_of, learn_blind_cells
 from airspace_monitor.anomaly.rules import (
     AnomalyEvent,
     altitude_loss_events,
@@ -182,3 +183,22 @@ def test_an_aircraft_that_never_comes_back_is_silent_until_the_recording_ends() 
 
 def test_a_recording_that_ends_soon_after_the_last_contact_raises_nothing() -> None:
     assert silences(contacts([10, 20], [10_000, 10_000]), end_time_s=120) == []
+
+
+def test_cells_split_at_multiples_of_the_cell_size_even_below_zero() -> None:
+    assert cell_of(39.2, 35.7) == cell_of(39.4, 35.9)
+    assert cell_of(39.6, 35.7) != cell_of(39.4, 35.7)
+    # int() would put -0.2 and +0.2 in the same cell, making it twice as wide.
+    assert cell_of(-0.2, 10.0) != cell_of(0.2, 10.0)
+
+
+def test_a_silence_in_a_known_blind_cell_is_kept_at_low_priority() -> None:
+    blind = learn_blind_cells([(39.1, 35.6)])  # same cell as the default contacts
+    events = signal_loss_events(contacts([10, 310], [10_000, 10_000]), 310, blind)
+    assert [(e.kind, e.priority) for e in events] == [("signal_loss", "low")]
+
+
+def test_a_silence_outside_the_blind_cells_stays_high_priority() -> None:
+    blind = learn_blind_cells([(40.6, 35.6)])  # one cell row further north
+    events = signal_loss_events(contacts([10, 310], [10_000, 10_000]), 310, blind)
+    assert [e.priority for e in events] == ["high"]

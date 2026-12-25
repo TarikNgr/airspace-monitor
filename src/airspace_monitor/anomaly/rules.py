@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from airspace_monitor.anomaly.coverage import Cell, cell_of
 from airspace_monitor.ingest.opensky import TURKEY_BBOX
 
 # Transponder codes a crew sets in an emergency (ICAO standard).
@@ -26,6 +27,9 @@ class AnomalyEvent:
     kind: str
     time_s: int
     detail: str
+    # "high" goes to the operator's screen; "low" is kept for review but does not alert,
+    # e.g. a silence where our receivers are known not to see.
+    priority: str = "high"
 
 
 def emergency_squawk_events(history: pd.DataFrame) -> list[AnomalyEvent]:
@@ -104,11 +108,14 @@ def edge_distance_km(latitude_deg: float, longitude_deg: float) -> float:
     )
 
 
-def signal_loss_events(history: pd.DataFrame, end_time_s: int) -> list[AnomalyEvent]:
+def signal_loss_events(
+    history: pd.DataFrame, end_time_s: int, blind_cells: frozenset[Cell] = frozenset()
+) -> list[AnomalyEvent]:
     """One event for each long silence of an airborne aircraft.
 
     end_time_s is when the recording ends (or "now" in live mode): an aircraft that never
-    comes back is silent from its last contact until then.
+    comes back is silent from its last contact until then. A silence that starts in one of
+    blind_cells is still reported, at low priority: a real switch-off there is not lost.
     """
     airborne = history[~history["on_ground"]]
     events: list[AnomalyEvent] = []
@@ -124,7 +131,8 @@ def signal_loss_events(history: pd.DataFrame, end_time_s: int) -> list[AnomalyEv
             and edge_distance_km(before.latitude_deg, before.longitude_deg) >= MIN_EDGE_DISTANCE_KM
         ):
             detail = f"silent for {silence_s} s at {before.baro_altitude_m:.0f} m"
-            events.append(
-                AnomalyEvent(before.icao24, "signal_loss", int(before.snapshot_time_s), detail)
-            )
+            known_gap = cell_of(before.latitude_deg, before.longitude_deg) in blind_cells
+            priority = "low" if known_gap else "high"
+            time_s = int(before.snapshot_time_s)
+            events.append(AnomalyEvent(before.icao24, "signal_loss", time_s, detail, priority))
     return events
