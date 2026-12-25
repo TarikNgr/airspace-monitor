@@ -102,3 +102,9 @@ def test_the_files_read_back_as_the_same_recording(tmp_path: Path) -> None:
         "part-0003.parquet",
     ]
     pd.testing.assert_frame_equal(read_session(tmp_path / "demo"), frame)
+
+
+def test_the_committed_sample_matches_the_generator() -> None:
+    # If demo.py changes and nobody regenerates the files, the repo ships a stale demo.
+    committed = read_session(Path("data/sample/demo"))
+    pd.testing.assert_frame_equal(committed, demo_session()[0])
