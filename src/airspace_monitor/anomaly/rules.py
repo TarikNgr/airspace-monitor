@@ -136,3 +136,49 @@ def signal_loss_events(
             time_s = int(before.snapshot_time_s)
             events.append(AnomalyEvent(before.icao24, "signal_loss", time_s, detail, priority))
     return events
+
+
+# Standard holding pattern: 1-minute legs joined by two 180 deg turns at 3 deg/s, so one
+# 360 deg lap takes about 4 minutes. A 5-minute window always holds a whole lap.
+CIRCLING_WINDOW_S = 300
+# One full lap. In the 1-hour recording no aircraft turned more than 302 deg in 5 minutes.
+MIN_CIRCLING_TURN_DEG = 360.0
+# Reports 10 s apart in a 3 deg/s turn differ by 30 deg. After a longer silence the turn
+# between them is ambiguous (it may be more than 180 deg), so it is not counted.
+MAX_HEADING_GAP_S = 30
+
+
+def heading_change_deg(from_deg: float, to_deg: float) -> float:
+    """Signed turn between two headings in [-180, 180): + is clockwise (right), - is left."""
+    return (to_deg - from_deg + 180) % 360 - 180
+
+
+def circling_events(history: pd.DataFrame) -> list[AnomalyEvent]:
+    """One event when the aircraft turns a full lap within CIRCLING_WINDOW_S."""
+    known = history[~history["on_ground"]].dropna(subset=["true_track_deg"])
+    times_s = known["snapshot_time_s"].to_numpy()
+    headings_deg = known["true_track_deg"].to_numpy(dtype=float)
+    # total_turn_deg[i] is the signed turn from the first report up to report i, so the
+    # turn inside any window is a difference of two entries.
+    total_turn_deg = [0.0]
+    for i in range(1, len(times_s)):
+        turn_deg = heading_change_deg(headings_deg[i - 1], headings_deg[i])
+        if times_s[i] - times_s[i - 1] > MAX_HEADING_GAP_S:
+            turn_deg = 0.0
+        total_turn_deg.append(total_turn_deg[-1] + turn_deg)
+    events: list[AnomalyEvent] = []
+    window_start = 0
+    in_circle = False
+    for i in range(len(times_s)):
+        while times_s[i] - times_s[window_start] > CIRCLING_WINDOW_S:
+            window_start += 1
+        turned_deg = total_turn_deg[i] - total_turn_deg[window_start]
+        circling = abs(turned_deg) >= MIN_CIRCLING_TURN_DEG
+        if circling and not in_circle:
+            direction = "right" if turned_deg > 0 else "left"
+            detail = f"turned {abs(turned_deg):.0f} deg {direction} in {CIRCLING_WINDOW_S} s"
+            events.append(
+                AnomalyEvent(known["icao24"].iloc[i], "circling", int(times_s[i]), detail)
+            )
+        in_circle = circling
+    return events

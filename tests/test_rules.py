@@ -7,8 +7,10 @@ from airspace_monitor.anomaly.coverage import cell_of, learn_blind_cells
 from airspace_monitor.anomaly.rules import (
     AnomalyEvent,
     altitude_loss_events,
+    circling_events,
     edge_distance_km,
     emergency_squawk_events,
+    heading_change_deg,
     signal_loss_events,
 )
 
@@ -202,3 +204,65 @@ def test_a_silence_outside_the_blind_cells_stays_high_priority() -> None:
     blind = learn_blind_cells([(40.6, 35.6)])  # one cell row further north
     events = signal_loss_events(contacts([10, 310], [10_000, 10_000]), 310, blind)
     assert [e.priority for e in events] == ["high"]
+
+
+def headings(headings_deg: list[float], step_s: int = 10) -> pd.DataFrame:
+    """One airborne aircraft reporting the given headings, one report every step_s."""
+    return pd.DataFrame(
+        {
+            "icao24": ["4b1805"] * len(headings_deg),
+            "snapshot_time_s": [step_s * (i + 1) for i in range(len(headings_deg))],
+            "on_ground": [False] * len(headings_deg),
+            "true_track_deg": pd.array(headings_deg, dtype="Float64"),
+        }
+    )
+
+
+def turning(start_deg: float, turn_per_report_deg: float, reports: int) -> list[float]:
+    return [(start_deg + turn_per_report_deg * i) % 360 for i in range(reports)]
+
+
+@pytest.mark.parametrize(
+    ("from_deg", "to_deg", "turn_deg"),
+    [(350, 10, 20), (10, 350, -20), (90, 120, 30), (120, 90, -30), (0, 180, -180)],
+)
+def test_heading_change_takes_the_short_way_across_north(
+    from_deg: float, to_deg: float, turn_deg: float
+) -> None:
+    assert heading_change_deg(from_deg, to_deg) == turn_deg
+
+
+def test_flying_straight_across_north_is_not_circling() -> None:
+    # 359 -> 1 -> 359 ... would look like a full lap per report without the short way.
+    assert circling_events(headings([359, 1] * 30)) == []
+
+
+def test_a_full_lap_within_the_window_is_one_event() -> None:
+    # 3 deg/s: 30 deg every 10 s, 360 deg after 12 reports (120 s).
+    events = circling_events(headings(turning(90, 30, 15)))
+    assert [(e.time_s, e.kind, e.detail) for e in events] == [
+        (130, "circling", "turned 360 deg right in 300 s")
+    ]
+
+
+def test_a_left_lap_is_circling_too() -> None:
+    events = circling_events(headings(turning(90, -30, 15)))
+    assert [e.detail for e in events] == ["turned 360 deg left in 300 s"]
+
+
+def test_a_long_holding_is_one_event_not_one_per_lap() -> None:
+    assert len(circling_events(headings(turning(0, 30, 120)))) == 1
+
+
+def test_a_slow_turn_spread_over_more_than_the_window_is_not_circling() -> None:
+    # 1 deg/s: only 300 deg in any 5-minute window.
+    assert circling_events(headings(turning(0, 10, 60))) == []
+
+
+def test_zigzag_turns_cancel_out() -> None:
+    assert circling_events(headings([90, 120, 90, 60, 90] * 12)) == []
+
+
+def test_the_turn_across_a_long_silence_is_not_counted() -> None:
+    # Reports 60 s apart, 90 deg each: unknown what happened in between.
+    assert circling_events(headings(turning(0, 90, 6), step_s=60)) == []
