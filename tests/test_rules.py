@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from airspace_monitor.anomaly.rules import emergency_squawk_events
+from airspace_monitor.anomaly.rules import altitude_loss_events, emergency_squawk_events
 
 
 def history(squawks: list[str | None]) -> pd.DataFrame:
@@ -45,3 +45,63 @@ def test_each_emergency_code_has_its_own_meaning() -> None:
         "radio_failure",
         "general_emergency",
     ]
+
+
+def flight(altitudes_m: list[float], rates_mps: list[float]) -> pd.DataFrame:
+    """One aircraft, one report every 10 s, with the given altitudes and vertical rates."""
+    return pd.DataFrame(
+        {
+            "icao24": ["4b1805"] * len(altitudes_m),
+            "snapshot_time_s": [10 * (i + 1) for i in range(len(altitudes_m))],
+            "baro_altitude_m": altitudes_m,
+            "vertical_rate_mps": rates_mps,
+        }
+    )
+
+
+def dive(start_m: float, rate_mps: float, reports: int) -> pd.DataFrame:
+    """A steady descent at rate_mps, reported every 10 s."""
+    altitudes = [start_m - rate_mps * 10 * i for i in range(reports)]
+    return flight(altitudes, [-rate_mps] * reports)
+
+
+def test_a_normal_descent_raises_nothing() -> None:
+    # 10 m/s is a normal airliner descent: 600 m per minute, well below the loss threshold.
+    assert altitude_loss_events(dive(10_000, 10, 20)) == []
+
+
+def test_an_emergency_descent_is_detected_once_the_window_has_lost_enough() -> None:
+    # 30 m/s loses 300 m per report: the window first holds 1500 m of loss at the 6th report.
+    events = altitude_loss_events(dive(10_000, 30, 8))
+    assert [(e.time_s, e.kind) for e in events] == [(60, "altitude_loss")]
+    assert events[0].detail == "lost 1500 m in 60 s"
+
+
+def test_a_long_dive_is_one_event_not_one_per_report() -> None:
+    assert len(altitude_loss_events(dive(10_000, 30, 30))) == 1
+
+
+def test_an_altitude_glitch_with_a_normal_vertical_rate_raises_nothing() -> None:
+    # Real case from the recording: one report drops 1900 m and comes back.
+    history = flight([2453, 571, 2164], [-6.5, -6.5, -6.5])
+    assert altitude_loss_events(history) == []
+
+
+def test_a_fast_vertical_rate_without_altitude_loss_raises_nothing() -> None:
+    # The vertical rate alone says "diving", but the altitude stays level.
+    history = flight([10_000] * 8, [0, 0, 0, -30, 0, 0, 0, 0])
+    assert altitude_loss_events(history) == []
+
+
+def test_a_slow_loss_spread_over_more_than_the_window_raises_nothing() -> None:
+    # 20 m/s loses 1200 m per minute: 1500 m in total, but never within 60 s.
+    assert altitude_loss_events(dive(10_000, 20, 20)) == []
+
+
+def test_reports_missing_altitude_or_rate_are_ignored() -> None:
+    # A missing rate in the middle of the dive is "unknown", not "the dive ended":
+    # it must not split one dive into two alarms.
+    history = dive(10_000, 30, 12)
+    history.loc[2, "baro_altitude_m"] = None
+    history.loc[7, "vertical_rate_mps"] = None
+    assert len(altitude_loss_events(history)) == 1
