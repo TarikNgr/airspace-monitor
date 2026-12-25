@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 from fastapi.testclient import TestClient
 
+from airspace_monitor.anomaly.rules import AnomalyEvent
 from airspace_monitor.api.server import LiveConfig, create_app
 from airspace_monitor.ingest.models import parse_state
 from airspace_monitor.ingest.storage import read_session, states_to_frame
@@ -84,3 +85,33 @@ def test_live_mode_sends_new_snapshots_to_the_browser_and_records_them(tmp_path:
     assert second["time_s"] > first["time_s"]
     # Leaving the with-block stopped the server, which wrote what it had polled to disk.
     assert len(read_session(tmp_path)) >= 2
+
+
+def alarm_client(alarm_time_s: int, kind: str = "altitude_loss") -> TestClient:
+    """One aircraft at 100, 110 and 120 s, with one alarm dated alarm_time_s."""
+    frames = [
+        states_to_frame([replace(PLANE, latitude_deg=39.0 + i)], snapshot_time_s=t)
+        for i, t in enumerate([100, 110, 120])
+    ]
+    alarm = AnomalyEvent(PLANE.icao24, kind, alarm_time_s, "")
+    app = create_app(pd.concat(frames, ignore_index=True), speed=0.0, alarms=[alarm])
+    return TestClient(app)
+
+
+def test_an_alarm_follows_the_snapshot_at_which_it_is_known() -> None:
+    with alarm_client(110).websocket_connect("/ws") as websocket:
+        messages = [websocket.receive_json() for _ in range(6)]
+
+    assert [m["type"] for m in messages] == [
+        "hello", "snapshot", "snapshot", "alarm", "snapshot", "end",
+    ]  # fmt: skip
+    assert messages[2]["time_s"] == 110
+
+
+def test_an_alarm_known_after_the_last_snapshot_is_never_sent() -> None:
+    # A silence dated at 110 is known only at 110 + MIN_SILENCE_S, after the recording ends.
+    with alarm_client(110, kind="signal_loss").websocket_connect("/ws") as websocket:
+        messages = [websocket.receive_json() for _ in range(5)]
+
+    assert "alarm" not in [m["type"] for m in messages]
+    assert messages[-1] == {"type": "end"}

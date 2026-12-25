@@ -20,8 +20,10 @@ import uvicorn
 from fastapi import APIRouter, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
+from airspace_monitor.anomaly.rules import AnomalyEvent
+from airspace_monitor.api.alarms import known_at_s, session_alarms
 from airspace_monitor.api.broadcast import Broadcaster
-from airspace_monitor.api.messages import snapshot_to_message
+from airspace_monitor.api.messages import alarm_to_message, snapshot_to_message
 from airspace_monitor.ingest.auth import TokenProvider, load_credentials
 from airspace_monitor.ingest.opensky import TURKEY_BBOX, OpenSkyClient
 from airspace_monitor.ingest.record import (
@@ -94,14 +96,21 @@ async def stream(websocket: WebSocket) -> None:
 
 
 async def stream_replay(websocket: WebSocket) -> None:
-    """Replay the loaded session to one browser, one snapshot message at a time."""
+    """Replay the loaded session to one browser: each snapshot, then the alarms known by then."""
     frame = websocket.app.state.frame
     speed = websocket.app.state.speed
+    alarms: list[AnomalyEvent] = websocket.app.state.alarms
+    next_alarm = 0
     previous_s: int | None = None
     for snapshot_time_s, rows in iter_snapshots(frame):
         if previous_s is not None and speed > 0:
             await asyncio.sleep((snapshot_time_s - previous_s) / speed)
         await websocket.send_json(snapshot_to_message(snapshot_time_s, rows))
+        # After the snapshot, so the map already shows the aircraft an alarm points at.
+        # alarms is sorted by known_at_s: nothing is sent before a live system could know it.
+        while next_alarm < len(alarms) and known_at_s(alarms[next_alarm]) <= snapshot_time_s:
+            await websocket.send_json(alarm_to_message(alarms[next_alarm]))
+            next_alarm += 1
         previous_s = snapshot_time_s
     await websocket.send_json({"type": "end"})
 
@@ -138,8 +147,11 @@ def create_app(
     frame: pd.DataFrame | None = None,
     speed: float = DEFAULT_SPEED,
     live: LiveConfig | None = None,
+    alarms: list[AnomalyEvent] | None = None,
 ) -> FastAPI:
-    """Build the web app: replay `frame` at `speed` (0 = no waiting), or go `live`."""
+    """Build the web app: replay `frame` at `speed` (0 = no waiting) with its `alarms`
+    (sorted by known_at_s), or go `live` (no alarms yet: the rules need whole histories).
+    """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -157,6 +169,7 @@ def create_app(
     app.include_router(router)
     app.state.frame = frame
     app.state.speed = speed
+    app.state.alarms = alarms or []
     app.state.broadcaster = Broadcaster() if live is not None else None
     return app
 
@@ -182,7 +195,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request is too noisy
     if not args.live:
-        serve(create_app(read_session(args.session_dir), args.speed), args.host, args.port)
+        frame = read_session(args.session_dir)
+        alarms = session_alarms(frame)
+        logger.info("%d alarms in this recording", len(alarms))
+        serve(create_app(frame, args.speed, alarms=alarms), args.host, args.port)
         return
     session_dir = SESSIONS_DIR / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     logger.info("Live for %.0f min, recording to %s", args.minutes, session_dir)
