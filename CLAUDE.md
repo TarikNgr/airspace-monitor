@@ -118,4 +118,4 @@ airspace-monitor/
 | 2 | Harita (FastAPI + WebSocket + Leaflet) | Replay verisiyle akıcı harita | ✅ |
 | 3 | İz takibi (ENU, Kalman, ilişkilendirme, iz yaşam döngüsü) | Sentetik veride ölçülmüş RMSE iyileşmesi | ✅ |
 | 4 | Anormallik tespiti (kurallar + Isolation Forest) | Precision/recall tablosu, yanlış alarm analizi | ✅ |
-| 5 | Yayın | README'yi okuyan biri 5 dakikada çalıştırabiliyor | ⏳ |
+| 5 | Yayın | README'yi okuyan biri 5 dakikada çalıştırabiliyor | ✅ |
