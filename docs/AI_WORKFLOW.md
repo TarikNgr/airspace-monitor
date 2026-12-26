@@ -83,17 +83,3 @@ Kurallara her zaman uyamadım. Takıldığım yerlerde Claude'dan kod istedim. B
 | 2026-12-26 | Arayüz, alarm seviyeleri ve onay | Daha kullanışlı, savunmaya uygun bir arayüz | Panel, irtifa skalası, üç seviye (kokpit uyarı standardı), onay | Renkler doğrulayıcı betikle seçildi, headless tarayıcıda ekran görüntüsü alındı | Seviye kodunu Claude yazdı. Alarm başına "Onayla" düğmesini kalabalık buldum, tıklamak onaylasın dedim |
 | 2026-12-26 | Mimari dokümanı ve ADR 0002-0004 | Taslakları Claude'dan istedim | İki diyagram, modül tabloları, üç ADR | Her sayı gerçek kayıttan yeniden ölçüldü | Takipçimin haritaya bağlı olmadığını bilmiyordum. Doküman bunu açık madde olarak yazıyor |
 | 2026-12-26 | README ve dokümanların temizlenmesi | Açık repo için README, CLAUDE.md ve bu dosyanın derli toplu hâli | Yeni README (demo görüntüsü, 5 dakikada çalıştırma, atıf), kısaltılmış kayıt | Bağlantılar ve sayılar sonuç dosyalarıyla karşılaştırıldı | Kişisel çalışma notlarımı repo dışına taşıdım |
-
-## Mülakatta anlatacağım örnek
-
-**Soru:** "Yapay zekâ araçlarını kullanırken hatalarını nasıl yakalıyorsun?"
-
-- **Durum:** Projenin ilk gününde Claude, Git e-posta ayarı için bana örnek bir adres verdi. Adres gerçek bir adrese
-  benziyordu, ben de kopyaladım.
-- **Sorun:** Kodu GitHub'a yükleyince commit'imin yanında **tanımadığım birinin adı** göründü. O örnek numara gerçekten
-  başka bir kullanıcıya aitmiş.
-- **Ne yaptım:** Git'in commit'i hangi e-postaya göre kişiye bağladığını öğrendim. Commit'i doğru e-postayla yeniden
-  yazdım (`git commit --amend`, `git push --force-with-lease`). GitHub'ın katkıcı listesi önbellekten geldiği için
-  repoyu silip temiz şekilde yeniden yükledim.
-- **Öğrendiğim:** Yapay zekânın verdiği **örnek değerler** de bir çıktıdır ve kontrol edilmelidir. O günden beri her
-  adımın sonucunu kendim doğruluyorum. Bu dosyayı tutmamın sebebi de bu.
