@@ -2,248 +2,207 @@
 
 [![CI](https://github.com/TarikNgr/airspace-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/TarikNgr/airspace-monitor/actions/workflows/ci.yml)
 
-Türkiye hava sahasını [OpenSky Network](https://opensky-network.org/) ADS-B verisiyle izleyen bir sistem:
-veriyi toplar ve kaydeder, haritada gösterir, uçakları kendi yazdığım bir Kalman filtresiyle takip eder ve
-anormal davranışları tespit eder.
+Türkiye hava sahasını ADS-B verisiyle izleyen bir sistem. Uçak verisini [OpenSky Network](https://opensky-network.org/)'ten
+toplayıp kaydediyor ve haritada gösteriyor. Uçakları numpy ile sıfırdan yazdığım bir Kalman filtresiyle takip ediyor.
+Acil durum kodu, ani irtifa kaybı, sinyal kaybı ve tur atma gibi anormallikleri tespit edip seviyesine göre alarm veriyor.
 
-Amaç, savunma sistemlerinde kullanılan takip ve izleme tekniklerini sıfırdan uygulamak ve her sonucu
-**ölçerek** göstermek.
+Bu projeyi savunma sistemlerindeki takip ve izleme tekniklerini kendim uygulamak için yaptım. Her yöntemi **ölçtüm**.
+İşe yarayanı da yaramayanı da sayılarıyla aşağıda yazdım.
 
-![Kaydedilmiş 1 saatlik oturumun 30 kat hızlı tekrar oynatılması: Marmara ve İç Anadolu üzerinde uçaklar, yönleri ve son 3 dakikalık izleri](docs/img/map-replay.gif)
+![Sentetik demo: Türkiye haritasında 40 uçak, sol panelde seviyelerine göre sıralanmış 4 alarm](docs/img/map-demo.png)
 
-*1 saatlik gerçek kaydın 30 kat hızlı oynatılması. Her ok bir uçak, ok yönü uçuş yönü, arkasındaki çizgi
-son ~3 dakikalık izi.*
+*Sentetik demo kaydı. Uçaklar irtifaya göre mavinin tonlarıyla çiziliyor. Alarmlar üç seviyede gösteriliyor:
+UYARI (kırmızı üçgen), DİKKAT (amber eşkenar dörtgen) ve BİLGİ (turkuaz daire). Alarma tıklayınca harita o uçağa
+gidiyor ve alarm onaylanıyor.*
 
-## Durum
+## 5 dakikada çalıştır
 
-| Aşama | Konu | Durum |
-|---|---|---|
-| 0 | Kurulum: paket yapısı, lint, test, CI | ✅ Bitti |
-| 1 | Veri toplama, kayıt ve tekrar oynatma (replay) | ✅ Bitti |
-| 2 | Canlı harita (FastAPI + WebSocket + Leaflet) | ✅ Bitti |
-| 3 | İz takibi: koordinat dönüşümü, Kalman filtresi, veri ilişkilendirme | ✅ Bitti |
-| 4 | Anormallik tespiti: kurallar ve Isolation Forest | ✅ Bitti |
-| 5 | Docker ile tek komutla çalıştırma, sonuçların yayını | ⏳ Sırada |
+Gereken tek şey [Docker](https://www.docker.com/products/docker-desktop/). Hesap ya da kimlik bilgisi gerekmez.
 
-## Aşama 1 sonuçları
+```bash
+git clone https://github.com/TarikNgr/airspace-monitor.git
+cd airspace-monitor
+docker compose up --build
+```
 
-22 Aralık 2026 akşamı Türkiye üzerinden alınan 1 saatlik kayıt:
+Sonra tarayıcıda <http://127.0.0.1:8000> adresini aç. Demo, 15 dakikalık sentetik bir kaydı 5 kat hızlı oynatıyor
+(yaklaşık 3 dakika sürer). Kaydın 5. dakikasından sonra, yani açtıktan yaklaşık 1 dakika sonra, dört alarm sırayla
+gelir. Durdurmak için `Ctrl+C`, sonra
+`docker compose down` çalıştır.
 
-| Ölçüm | Değer |
-|---|---|
-| Sorgu | 360 (10 saniyede bir) |
-| Tekil anlık görüntü | 341 |
-| Görülen farklı uçak | 356 |
-| Bir anda görülen uçak | ortalama 142.5 (135'i havada) |
-| Takibe uygun ölçüm | %75.2 (geri kalanı: konumu 15 sn'den eski %19.6, yerde %5.3) |
-| Harcanan kredi | 1077 (sorgu başına 3, günlük kota 4000) |
-| Disk | 1.6 MB (Parquet) |
-| Test | 53, internete çıkmadan çalışıyor |
+Docker kullanmadan çalıştırmak için Python 3.11+ gerekiyor:
 
-**Kayıttan çıkan iki bulgu:**
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+python -m airspace_monitor.api.server data/sample/demo --speed 5
+```
 
-- **Çift kayıt hatası.** 360 sorgu atılmış ama kayıtta sadece 341 farklı zaman vardı. OpenSky verisini
-  henüz güncellemediğinde aynı cevabı tekrar döndürüyor, bu yüzden 19 anda her uçak iki kez kaydedilmişti.
-  Testler bunu yakalamamıştı, çünkü sahte sunucu her seferinde farklı zaman döndürüyordu. Kayıt programı artık
-  tekrarı atlıyor, replay de eski kayıtlardaki çiftleri temizliyor.
-- **Zaman farkı.** OpenSky'ın cevaptaki zamanı bizim sorgu zamanımızla aynı değil, aralar 1 ile 24 saniye
-  arasında değişiyor. Bu yüzden takip algoritması her uçağın kendi konum zamanını kullanacak.
-
-## Aşama 3 sonuçları
-
-Kalman filtresi numpy ile sıfırdan yazıldı (hazır takip kütüphanesi yok). Ayrıntılar ve yeniden üretme
-komutları: [`docs/results-phase3.md`](docs/results-phase3.md).
-
-| Ölçüm | Sonuç |
-|---|---|
-| Sentetik düz uçuş, konum RMSE | ham ölçüm 69 m → Kalman **39 m** (%43 iyileşme, hedef ≥ %30) |
-| Sentetik 3°/s dönüş, aynı ayar | **1 364 m**: sabit hız modeli dönüşte geride kalıyor |
-| Gerçek 1 saatlik kayıt, uçak başına iz | 2.94 → **1.67** (konum zamanı dead reckoning ile düzeltilince) |
-| Gerçek kayıt, iz saflığı | %99: bir iz neredeyse hiç iki uçağı karıştırmıyor |
-
-![Düz ve dönüşlü uçuş için konum RMSE'sinin Q ayarına göre değişimi](docs/img/cv_kalman_q_sweep.png)
-
-İki eğrinin aynı anda ham ölçümün altında kaldığı bir Q yok: tek bir sabit hız modeli hem düz uçuşu hem
-dönüşü iyi takip edemiyor. Bu, birden çok modeli birlikte çalıştıran IMM'in gerekçesi.
-
-## Aşama 4 sonuçları
-
-Kayıtta gerçek bir acil durum olmadığı için değerlendirme **sentetik enjeksiyonla** yapıldı: gerçek trafiğin
-içinde rastgele 50 uçağa bilinen bir anormallik eklenip kuralların onu bulup bulmadığı ölçüldü. Kapsama haritası
-ve Isolation Forest kaydın ilk yarısından öğreniliyor, ölçüm ikinci yarıda yapılıyor. Ayrıntılar, altı tekrarın
-aralıkları ve yanlış alarm analizi: [`docs/results-phase4.md`](docs/results-phase4.md).
-
-| Kural | Recall | Gerçek trafikte yanlış alarm / saat | Hedef (P ≥ 0.70, R ≥ 0.90) |
-|---|---|---|---|
-| Acil squawk (7500/7600/7700) | 1.00 | 0 | ✅ |
-| Ani irtifa kaybı (60 sn'de ≥ 1500 m, dikey hız onaylıyor) | 1.00 | 0 | ✅ |
-| Tur atma / bekleme paterni (5 dk'da ≥ 360°) | 1.00 | 0 | ✅ |
-| Uzun sinyal kaybı (≥ 2 dk, kapsama haritasıyla) | 0.84 | **52** | ❌ |
-
-**Bulgular:**
-
-- **Tek bir sinyale güvenen kural gerçek veride çöküyor.** İrtifa kuralının ilk sürümü 1 saatte 37 yanlış alarm
-  verdi; hepsi barometrik irtifadaki tek raporluk sıçramalardı (2 453 → 571 → 2 164 m). Uçağın bildirdiği dikey
-  hızın da onaylaması şartı eklenince 0'a indi.
-- **Birim testleri geçiyordu, gerçek zamanlama kuralı bozdu.** OpenSky raporları 2-24 sn arayla geliyor. Bu
-  yüzden tek bir dalış 2-3 alarm veriyordu, testler ise tam 10 sn aralıklı yapay veri kullanıyordu. Histerezisle
-  düzeltildi (katı şartla başla, gevşek şartla devam et): 35 yanlış alarm → 0.
-- **Sinyal kaybındaki yanlış alarmlar kapsama boşluğu.** OpenSky gönüllü alıcılarla çalışıyor ve Kuzey
-  Anadolu'da alıcı az. Kör bölgeler veriden öğreniliyor ve oradaki sessizlik silinmiyor, düşük öncelikle
-  kaydediliyor. Bedeli ölçüldü: kaçırılan sessizliklerin tamamı kör karelerde.
-- **Isolation Forest kurallardan açıkça kötü.** Eşit yanlış alarm yükünde (model 60/saat, kurallar 52/saat)
-  dalışların %18-30'unu, sessizliklerin %2-12'sini buluyor. Sebepleri ölçüldü: normal inişler ve veri hataları
-  geniş bir "normal" oluşturuyor, ve model eğitim aralığının dışına bakamıyor (900°'lik tur, eğitimdeki en
-  büyük 302°'lik dönüşle aynı skoru alıyor).
+> **Demo neden sentetik?** OpenSky'ın kullanım şartları kaydedilen verinin başkalarıyla paylaşılmasını yasaklıyor.
+> Bu yüzden repoya gerçek kayıt koymadım. Onun yerine sahte kimlikli (`sim001`...) 40 uçaklık bir kayıt üreten bir
+> program yazdım ([ADR 0004](docs/adr/0004-sentetik-demo-verisi.md)). Bu demo kuralları kusursuz gösteriyor.
+> Gerçek trafikteki performans aşağıdaki tablolarda.
 
 ## Nasıl çalışıyor
 
 ```mermaid
 flowchart LR
-    A[OpenSky API] -->|OAuth2 token| B[OpenSkyClient]
-    B --> C[parse_state<br/>StateVector]
-    C --> D[split_valid<br/>doğrulama]
-    C --> E[(Parquet<br/>parça dosyaları)]
-    E --> F[replay]
-    B -->|canlı mod| H[Broadcaster]
-    F --> W[FastAPI sunucusu<br/>WebSocket /ws]
-    H --> W
-    W --> M[Leaflet harita<br/>tarayıcı sekmeleri]
+    OS[OpenSky API] --> REC[Kayit programi]
+    DEMO[Sentetik demo] --> PQ
+    REC --> PQ[(Parquet parca dosyalari)]
+    PQ --> RP[Replay]
+    PQ --> RULES[Anormallik kurallari]
+    RP --> WS[FastAPI WebSocket]
+    RULES -->|alarm, bilindigi anda| WS
+    WS --> MAP[Leaflet harita]
+    PQ -.-> EVAL[Degerlendirme betikleri: Kalman, takipci, kurallar, Isolation Forest]
 ```
 
-Veri toplama kodu `src/airspace_monitor/ingest/` altında:
+Sistemin iki yolu var. **Akış yolu** kaydı ya da canlı veriyi haritaya taşıyor. **Değerlendirme yolu** takip ve
+tespit yöntemlerini kayıtlı veride ölçüyor. Modüllerin tek tek açıklaması ve henüz birbirine bağlanmamış parçalar
+[`docs/architecture.md`](docs/architecture.md) dosyasında.
 
-| Modül | Ne yapar |
+| Paket | İçerik |
 |---|---|
-| `auth.py` | OAuth2 client credentials ile token alır, önbellekte tutar, bitmeden 60 sn önce yeniler |
-| `opensky.py` | `/states/all` sorgusu. 401'de token'ı yenileyip bir kez tekrar dener, 429'da (kredi bitti) özel bir hata verir, ağ hatası ve 5xx'te 1, 2, 4 sn bekleyerek tekrar dener |
-| `models.py` | OpenSky'ın 17 elemanlı ham listesini adlı ve birimli bir yapıya (`StateVector`) çevirir |
-| `validation.py` | Konumu boş, yerde ya da konumu eski ölçümleri ayıklar ve sebeplerini sayar |
-| `storage.py` | Anlık görüntüleri Parquet parça dosyaları olarak yazar ve okur |
-| `record.py` | Kayıt programı |
-| `replay.py` | Kaydı gerçek zamanlı ya da hızlandırılmış oynatır |
+| `ingest/` | OpenSky istemcisi: OAuth2, kredi takibi, 429 ve ağ hataları. Parquet'e kayıt ve replay |
+| `geo/` | WGS84 → ECEF → yerel ENU dönüşümü |
+| `tracking/` | Sabit hızlı Kalman filtresi, Mahalanobis kapısı ve en yakın komşu eşleştirme, iz yaşam döngüsü |
+| `anomaly/` | Dört kural, kapsama haritası, anormallik enjeksiyonu, precision/recall, Isolation Forest |
+| `sim/` | Gerçek yolu bilinen sentetik uçuşlar ve demo kaydı |
+| `api/` + `web/` | FastAPI + WebSocket sunucusu, alarm seviyeleri ve Leaflet arayüzü |
 
-Harita kodu `src/airspace_monitor/api/` ve `web/` altında:
+## Sonuçlar
 
-| Modül | Ne yapar |
+Ölçümleri 22 Aralık 2026 akşamı Türkiye üzerinden aldığım 1 saatlik gerçek kayıtla ve sentetik verilerle yaptım.
+Kayıtta 360 sorgu, 356 farklı uçak, 1077 kredi ve 1.6 MB veri var.
+
+### Takip ([ayrıntılar](docs/results-phase3.md))
+
+| Ölçüm | Sonuç |
 |---|---|
-| `messages.py` | Bir anlık görüntüyü haritanın beklediği JSON mesajına çevirir |
-| `server.py` | Sayfayı sunar, WebSocket üzerinden kaydı oynatır ya da canlı veriyi yayınlar |
-| `broadcast.py` | Canlı modda tek bir OpenSky sorgusunun sonucunu açık olan bütün sekmelere gönderir |
-| `web/index.html` | Leaflet haritası: yönüne göre dönen uçak okları, iz, bilgi kutusu, durum çubuğu |
+| Sentetik düz uçuş, konum RMSE | ham ölçüm 69 m → Kalman **39 m** (%43 iyileşme, hedefim ≥ %30) |
+| Sentetik 3°/s dönüş, aynı ayar | **1 364 m**: sabit hız modeli dönüşte geride kalıyor |
+| Gerçek kayıt, uçak başına iz sayısı | 2.94 → **1.67** (konumlar zaman farkına göre düzeltilince) |
+| Gerçek kayıt, iz saflığı | %99 |
 
-Takip kodu `src/airspace_monitor/geo/`, `sim/` ve `tracking/` altında:
+![Düz ve dönüşlü uçuş için konum RMSE'sinin Q ayarına göre değişimi](docs/img/cv_kalman_q_sweep.png)
 
-| Modül | Ne yapar |
-|---|---|
-| `geo/enu.py` | WGS84 → ECEF → yerel ENU (doğu/kuzey/yukarı, metre). Düz Dünya yaklaşımı da var, hatası ölçüldü |
-| `sim/trajectory.py` | Gerçek yolu bilinen sahte uçuşlar: düz, sabit dönüşlü, Gauss gürültülü ölçümler |
-| `tracking/kalman.py` | Sabit hızlı Kalman filtresi: predict, update, Mahalanobis uzaklığı |
-| `tracking/association.py` | Kapı (gating) ve açgözlü en yakın komşu eşleştirme |
-| `tracking/tracker.py` | İz yaşam döngüsü: aday iz, 3 ölçümde onay, 60 sn sessizlikte silme |
-| `tracking/reports.py` | OpenSky anlık görüntüsünü takipçi ölçümlerine çevirir, konum zamanını düzeltir |
-| `tracking/metrics.py` | Konum RMSE'si |
+Hem düz uçuşu hem dönüşü ham ölçümden iyi takip eden tek bir Q değeri yok. Bu, birden çok modeli birlikte çalıştıran
+IMM'e geçmenin gerekçesi.
 
-Anormallik kodu `src/airspace_monitor/anomaly/` altında:
+### Anormallik tespiti ([ayrıntılar](docs/results-phase4.md))
 
-| Modül | Ne yapar |
-|---|---|
-| `rules.py` | Dört kural: acil squawk, ani irtifa kaybı, sinyal kaybı, tur atma. Her olay için tek alarm |
-| `coverage.py` | Kaydedilmiş sessizliklerden kör bölge haritası (0.5°'lik kareler) |
-| `inject.py` | Gerçek bir uçuşa bilinen anormallik ekler: sessizlik, squawk, dalış, tur (yön ve konum birlikte) |
-| `metrics.py` | Tespitleri enjeksiyonlarla eşleştirir (uçak, tür, ±300 sn); precision ve recall |
-| `features.py` | Isolation Forest için 5 dakikalık pencerede irtifa kaybı, dönüş ve sessizlik |
-| `detector.py` | Isolation Forest (scikit-learn): yalnızca gerçek trafikle eğitilir, aykırı raporları olaylara toplar |
+Kayıtta gerçek bir acil durum olmadığı için gerçek trafiğe bilinen anormallikler ekledim (enjeksiyon). Sonra
+kuralların bunları bulup bulmadığını ölçtüm. Hedefim precision ≥ 0.70, recall ≥ 0.90 idi. Sonuçlar 6 farklı seed ile
+tekrarlandı.
 
-## Kurulum
+| Yöntem | Recall | Gerçek trafikte yanlış alarm / saat | Hedef |
+|---|---|---|---|
+| Acil squawk (7500/7600/7700) | 1.00 | 0 | ✅ |
+| Ani irtifa kaybı (60 sn'de ≥ 1500 m **ve** dikey hız ≤ −15 m/s) | 1.00 | 0 | ✅ |
+| Tur atma (5 dk'da ≥ 360°) | 0.98-1.00 | 0 | ✅ |
+| Uzun sinyal kaybı (≥ 2 dk, kapsama haritasıyla) | 0.72-0.84 | **52** | ❌ |
+| Isolation Forest (aynı yanlış alarm yükünde) | dalış 0.18-0.30, sessizlik 0.02-0.12 | 60 | ❌ |
 
-Gerekenler: Python 3.11+ ve ücretsiz bir [OpenSky hesabı](https://opensky-network.org/).
+**Bulgular:**
 
-```powershell
-git clone https://github.com/TarikNgr/airspace-monitor.git
-cd airspace-monitor
-python -m venv .venv
-.venv\Scripts\Activate.ps1        # Linux/macOS: source .venv/bin/activate
-pip install -e ".[dev]"
-```
+- **Tek sinyale güvenen kural gerçek veride çöktü.** İrtifa kuralının ilk sürümü 1 saatte 37 yanlış alarm verdi.
+  Hepsi barometrik irtifadaki tek raporluk sıçramalardı (2 453 → 571 → 2 164 m). Dikey hızın da onaylaması şartı
+  eklenince 0'a indi ([ADR 0002](docs/adr/0002-iki-bagimsiz-sinyal.md)).
+- **Birim testleri geçiyordu, gerçek zamanlama kuralı bozdu.** OpenSky raporları 2-24 sn arayla geliyor, testlerim
+  ise tam 10 sn aralık kullanıyordu. Bu yüzden tek bir dalış 2-3 alarm veriyordu. Histerezisle (katı şartla başla,
+  gevşek şartla devam et) yanlış alarm 35'ten 0'a indi.
+- **Sinyal kaybındaki yanlış alarmların sebebi kapsama boşlukları.** OpenSky gönüllü alıcılarla çalışıyor ve Kuzey
+  Anadolu'da alıcı az. Kör bölgeleri veriden öğrendim. Oradaki sessizliği silmiyorum, düşük öncelikle gösteriyorum
+  ([ADR 0003](docs/adr/0003-kor-kareleri-susturma.md)). Bedeli ölçtüm: kaçırılan sessizliklerin hepsi kör karelerde.
+- **Isolation Forest kurallardan açıkça kötü.** Normal inişler geniş bir "normal" alanı oluşturuyor. Ayrıca model
+  eğitim aralığının dışını ayırt edemiyor: 900°'lik bir tur, eğitimdeki en büyük 302°'lik dönüşle aynı skoru alıyor.
 
-OpenSky hesabında bir API client oluştur ve kimlik dosyasını proje klasörüne `credentials.json` adıyla koy:
+## Tasarım kararları
+
+- **Ham veri kaydediliyor, ayıklanmıyor.** Kredi sınırlı ve geçmiş veri tekrar çekilemiyor. Doğrulama sadece
+  sayıyor. Filtre değişirse eski kayıt yeniden işlenebiliyor.
+- **Testler internete çıkmıyor ve beklemiyor.** HTTP istemcisi, saat ve bekleme fonksiyonu dışarıdan veriliyor.
+  30 dakikalık token süresi milisaniyede test ediliyor.
+- **Takip yatayda tam ENU, dikeyde barometrik irtifa ile yapılıyor.** Düz Dünya yaklaşımı Türkiye'nin uçlarında 47 km
+  hata yapıyor ([ADR 0001](docs/adr/0001-koordinat-sistemi.md)).
+- **Takipçi uçak kimliğini kullanmıyor.** Radar gibi kimliksiz sensörlerde de çalışabilmesi için sadece konuma
+  bakıyor. Kimlik sadece takipçiyi puanlamak için kullanılıyor.
+- **Eksik veri "değişti" değil, "bilmiyorum" anlamına geliyor.** Boş gelen bir squawk ya da boşluktaki yön
+  değişikliği olay üretmiyor.
+- **Değerlendirmede sızıntı yok.** Kapsama haritası ve Isolation Forest kaydın ilk yarısından öğreniliyor, ölçüm
+  ikinci yarıda yapılıyor. Replay'de bir alarm ancak gerçek bir sistemin onu bilebileceği anda gönderiliyor. Örneğin
+  sinyal kaybı ancak 120 sn sessizlikten sonra biliniyor.
+- **Alarm rengi türe göre değil ciddiyete göre seçiliyor.** Kokpit uyarı sistemlerindeki gibi üç seviye var.
+  Kırmızı sadece hemen müdahale gerektiren durumlara ayrılmış. Renk hiçbir yerde tek başına kullanılmıyor, her
+  seviyenin şekli ve etiketi de var.
+
+## Bilinen sınırlar
+
+- Kalman takipçisi ve Isolation Forest henüz haritaya bağlı değil, sadece değerlendirme betiklerinde çalışıyor.
+- Canlı modda alarm yok. Kuralların yeni rapor geldikçe adım adım çalışması gerekiyor.
+- Sinyal kaybı kuralı hedefi tutturmuyor. Daha fazla kayıtla oran tabanlı bir kapsama haritası gerekiyor.
+- Veri ilişkilendirme açgözlü en yakın komşu kullanıyor. GNN (Macar algoritması) ve dönüş için IMM yok.
+
+## Neler öğrendim
+
+- **Gerçek veri, sahte verinin aklıma getirmediği hataları buluyor.** OpenSky'ın aynı cevabı iki kez döndürmesi,
+  raporların düzensiz aralıkları ve barometrik sıçramalar testlerimde yoktu. Hepsini gerçek kayıtta sayarak buldum.
+- **Bir testin neyi yakalamadığını bilmek de önemli.** Koda bilerek hata koyup testlerin kırılıp kırılmadığına baktım
+  (mutation testing). Birkaç kez test geçti ama hatayı yakalamamıştı, o testleri yeniden yazdım.
+- **Yanlış alarm, kaçırılan alarm kadar önemli.** Saatte 50 yanlış alarm veren bir sistemi operatör kapatır. Yöntemleri
+  bu yüzden eşit yanlış alarm yükünde karşılaştırdım.
+- **Basit, açıklanabilir bir kural, karmaşık bir modelden iyi olabilir.** Burada da öyle çıktı ve bunu ölçerek
+  gösterebiliyorum.
+- **Veri sözleşmesi bir mühendislik kısıtı.** OpenSky şartlarını okuduktan sonra demoyu baştan sentetik yaptım.
+
+## Kendi verinle çalıştır
+
+Canlı mod ve kayıt için ücretsiz bir [OpenSky hesabı](https://opensky-network.org/) gerekiyor. Hesapta bir API client
+oluştur ve kimlik dosyasını proje klasörüne `credentials.json` adıyla koy (bu dosya `.gitignore`'da):
 
 ```json
 {"clientId": "...", "clientSecret": "..."}
 ```
 
-Bu dosya `.gitignore` içinde, repoya hiçbir zaman girmez.
+Türkiye kutusu sorgu başına 3 kredi harcıyor. Günlük kota 4000 kredi.
 
-## Kullanım
-
-```powershell
-# 60 dakika kayıt (yaklaşık 1080 kredi). Kayıtlar data/sessions/ altına yazılır.
+```bash
+# 60 dakika kayıt (~1080 kredi), data/sessions/ altına yazılır
 python -m airspace_monitor.ingest.record --minutes 60
 
-# Kaydı oynat: --speed 1 gerçek zamanlı, 60 = 60 kat hızlı, 0 = beklemeden
-python -m airspace_monitor.ingest.replay data/sessions/<kayıt-klasörü> --speed 60
-
-# Haritada tekrar oynat, sonra tarayıcıda http://127.0.0.1:8000 adresini aç
+# Kaydı haritada oynat (10 kat hızlı)
 python -m airspace_monitor.api.server data/sessions/<kayıt-klasörü> --speed 10
 
-# Haritada canlı izle (5 dakika ≈ 90 kredi). Canlı veri aynı anda diske de kaydedilir.
+# Canlı izle (5 dakika ≈ 90 kredi)
 python -m airspace_monitor.api.server --live --minutes 5
 
-# Kalman filtresini sentetik veride ölç, grafikleri docs/img/ altına yaz
+# Ölçümleri yeniden üret
 python notebooks/evaluate_cv_kalman.py
-
-# Takipçiyi gerçek bir kayıtta çalıştır ve puanla
 python notebooks/evaluate_tracker_on_recording.py data/sessions/<kayıt-klasörü>
-
-# Anormallik kurallarını ve Isolation Forest'ı enjeksiyonla ölç (yaklaşık 1.5 dakika)
 python notebooks/evaluate_rules.py data/sessions/<kayıt-klasörü>
 
-# Testler ve kod kalitesi
+# Testler ve lint
 pytest
 ruff check .
 ```
 
-## Tasarım kararları
-
-- **Ham veri kaydedilir, ayıklanmaz.** Kredi sınırlı ve geçmiş veri tekrar çekilemez. Ayıklama kuralları
-  sonradan değişebilir, kayıt ise her zaman yeniden işlenebilir.
-- **Kayıt parça parça yazılır.** Her 5 dakikada bir küçük bir Parquet dosyası oluşur. Dosya önce geçici adla
-  yazılıp bitince adı değiştirilir (atomik yazma). Program çökerse en fazla son 5 dakika kaybolur, yarım
-  dosya oluşmaz.
-- **Testler internete çıkmaz ve beklemez.** HTTP istemcisi, saat ve bekleme fonksiyonu sınıflara dışarıdan
-  verilir (dependency injection). Testlerde sahte sunucu (`httpx.MockTransport`) ve sahte saat kullanılır.
-  Örneğin 30 dakikalık token süresi milisaniyede test edilir.
-- **Birimler değişken adında.** `altitude_m`, `velocity_mps`, `latitude_deg`. OpenSky irtifayı metre olarak
-  veriyor, havacılıkta ise genelde feet kullanılıyor. Birim adda yazınca karışıklık olmuyor.
-- **Canlı modda sorguyu sunucu atar, tarayıcı değil.** Sunucudaki tek bir arka plan görevi OpenSky'ı 10 sn'de
-  bir sorgular ve sonucu açık olan bütün sekmelere gönderir. Ölçtüm: 3 sekme açıkken 5 dakikada yine 30 sorgu
-  ve 90 kredi harcandı. Her sekme kendi sorgusunu atsaydı kredi sekme sayısıyla katlanırdı.
-- **Canlı ve replay aynı mesaj biçimini kullanır.** Harita verinin nereden geldiğini bilmez. Aşama 3'teki
-  takip algoritması da tek bir noktaya eklenecek.
-- **Takip yatayda tam ENU, dikeyde barometrik irtifa ile yapılır.** Düz Dünya yaklaşımı Türkiye'nin
-  uçlarında 47 km yatay hata yapıyor; ENU'nun "yukarı" değeri ise Dünya'nın eğriliği yüzünden uzakta irtifa
-  değil. Gerekçe ve ölçüm: [ADR 0001](docs/adr/0001-koordinat-sistemi.md).
-- **Takipçi uçak kimliğini kullanmaz.** OpenSky `icao24` veriyor ama radar gibi kimliksiz sensörlerde de
-  çalışabilmesi için takipçi yalnızca konuma bakıyor. Kimlik sadece takipçiyi puanlamak için kullanılıyor.
-- **Bir alarm için iki bağımsız sinyal.** İrtifa kuralı hem irtifanın düşmesini hem de dikey hızın bunu
-  onaylamasını istiyor. Tek bir sensörün hatası alarm üretemiyor.
-- **Eksik veri "değişti" değil, "bilmiyorum" demek.** Boş gelen bir squawk, irtifası boş bir rapor ya da uzun
-  bir boşluktaki yön değişikliği olay üretmiyor. Bu kural üç ayrı hatayı önledi, her biri bir testle korunuyor.
-- **Kör bölgede alarm susturulmaz, önceliği düşürülür.** Gerçek bir transponder kapatma kayıtta kalır, operatör
-  ekranı ise boş alarmla dolmaz.
-- **Dedektörler eşit yanlış alarm yükünde karşılaştırılır.** Precision enjeksiyon sayısına bağlı olduğu için
-  yanında gerçek trafikteki saat başına yanlış alarm da raporlanıyor.
-
 ## Dokümanlar
 
-- Gereksinimler ve ölçülebilir hedefler: [`docs/requirements.md`](docs/requirements.md)
-- Aşama 3 sonuçları: [`docs/results-phase3.md`](docs/results-phase3.md)
-- Aşama 4 sonuçları: [`docs/results-phase4.md`](docs/results-phase4.md)
-- Yapay zekâyı nasıl kullandığımın kaydı: [`docs/AI_WORKFLOW.md`](docs/AI_WORKFLOW.md)
-- Mimari karar kayıtları: [`docs/adr/`](docs/adr/)
+- [Gereksinimler ve ölçülebilir hedefler](docs/requirements.md)
+- [Mimari](docs/architecture.md)
+- [Mimari karar kayıtları (ADR)](docs/adr/)
+- Sonuçlar: [takip](docs/results-phase3.md), [anormallik tespiti](docs/results-phase4.md)
+- [Yapay zekâyı nasıl kullandım](docs/AI_WORKFLOW.md): Bu projede Claude Code'u mentor ve yardımcı olarak kullandım.
+  Hangi kısmı kimin yazdığını ve Claude'un nerede yanıldığını orada açıkça yazdım.
 
-## Veri kaynağı
+## Veri kaynağı ve atıf
 
-Uçak verisi [OpenSky Network](https://opensky-network.org/) tarafından araştırma ve ticari olmayan kullanım
-için sağlanıyor.
+Gerçek trafik ölçümleri [OpenSky Network](https://opensky-network.org/) verisiyle, araştırma ve ticari olmayan
+kullanım şartlarına uygun olarak yapıldı. Kaydedilen veri repoda yok. Dokümanlarda uçak kimlikleri anonimleştirildi.
+
+> Matthias Schäfer, Martin Strohmeier, Vincent Lenders, Ivan Martinovic and Matthias Wilhelm.
+> "Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research".
+> In *Proceedings of the 13th IEEE/ACM International Symposium on Information Processing in Sensor Networks (IPSN)*,
+> pages 83-94, April 2014.

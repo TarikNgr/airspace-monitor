@@ -23,3 +23,5 @@ dist/
 # --- Recorded data (keep only a small sample) ---
 data/*
 !data/sample/
+# --- Personal study notes (not part of the project) ---
+notes/
